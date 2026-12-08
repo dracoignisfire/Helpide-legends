@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Build, Champ, Dim, ItemBrief, ItemPick, Mode, Profile } from "./types";
+import type {
+  AugmentPick, AugmentsMeta, BenchPick, Build, Champ, Dim, ItemBrief, ItemPick, Mode, Profile,
+} from "./types";
 
 export function ItemIcon({ item, size = 44 }: { item: ItemBrief | ItemPick; size?: number }) {
   const owned = "owned" in item && item.owned;
@@ -120,12 +122,114 @@ export function BuildCard({ build }: { build: Build }) {
   );
 }
 
+export function BenchRanking({ rows }: { rows: BenchPick[] }) {
+  if (!rows.length) return null;
+  const best = rows.find((r) => !r.isCurrent);
+  return (
+    <div className="card">
+      <h2>Banca · qué encaja mejor</h2>
+      <ul className="champs bench">
+        {rows.map((r) => (
+          <li key={r.key} className={r.isCurrent ? "me" : r === best ? "best" : ""}>
+            {r.image && <img src={r.image} alt={r.name} width={40} height={40} />}
+            <div className="grow">
+              <strong>{r.name}</strong> <span className="muted">{r.archetypeLabel}</span>
+              {r.isCurrent && <span className="badge">tu pick</span>}
+              {r === best && <span className="badge">mejor cambio</span>}
+              <ul className="reasons">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const EMPTY_ROW = { name: "", tags: [] as string[] };
+
+export function AugmentPanel({ ranked }: { ranked: AugmentPick[] }) {
+  const [meta, setMeta] = useState<AugmentsMeta | null>(null);
+  const [rows, setRows] = useState([{ ...EMPTY_ROW }, { ...EMPTY_ROW }, { ...EMPTY_ROW }]);
+  const [open, setOpen] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetch("/api/augments").then((r) => r.json()).then(setMeta).catch(() => setMeta(null));
+  }, []);
+
+  const known = useMemo(() => new Map((meta?.catalog ?? []).map((c) => [c.name, c.tags])), [meta]);
+
+  const update = (i: number, patch: Partial<typeof EMPTY_ROW>) =>
+    setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  const toggle = (i: number, tag: string) => {
+    const tags = rows[i].tags.includes(tag) ? rows[i].tags.filter((t) => t !== tag) : [...rows[i].tags, tag];
+    update(i, { tags });
+  };
+
+  const send = () =>
+    fetch("/api/augments", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ offered: rows.filter((r) => r.name.trim()) }),
+    });
+
+  return (
+    <div className="card">
+      <h2>Aumentos de Mayhem</h2>
+      <p className="muted small">
+        Riot no publica los aumentos en ninguna API, así que se escriben a mano. Marca qué hace cada
+        uno (o anótalo en <code>data/mayhem_augments.json</code> para no repetirlo).
+      </p>
+      {meta?.catalog.length ? (
+        <datalist id="augment-list">{meta.catalog.map((c) => <option key={c.name} value={c.name} />)}</datalist>
+      ) : null}
+      {rows.map((r, i) => (
+        <div className="augment-row" key={i}>
+          <input list="augment-list" value={r.name} placeholder={`Aumento ${i + 1}`}
+            onChange={(e) => {
+              const name = e.target.value;
+              const tags = known.get(name);
+              update(i, tags ? { name, tags } : { name });
+            }} />
+          <button className="link" onClick={() => setOpen(open === i ? null : i)}>
+            {r.tags.length ? `${r.tags.length} etiqueta${r.tags.length > 1 ? "s" : ""}` : "etiquetas"}
+          </button>
+          {open === i && (
+            <div className="tags">
+              {(meta?.tags ?? []).map((t) => (
+                <button key={t.tag} className={`chip${r.tags.includes(t.tag) ? " on" : ""}`}
+                  onClick={() => toggle(i, t.tag)}>{t.label}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+      <div className="row">
+        <button onClick={send} disabled={!rows.some((r) => r.name.trim())}>Rankear</button>
+        {ranked.length > 0 && (
+          <button onClick={() => fetch("/api/augments", { method: "DELETE" })}>Limpiar</button>
+        )}
+      </div>
+      {ranked.length > 0 && (
+        <ol className="augments">
+          {ranked.map((a) => (
+            <li key={a.name} className={a.pick ? "pick" : ""}>
+              <strong>{a.name}</strong>{a.pick && <span className="badge">toma este</span>}
+              <ul className="reasons">{a.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 export function ManualPanel({ active }: { active: boolean }) {
   const [champs, setChamps] = useState<{ key: string; name: string }[]>([]);
   const [open, setOpen] = useState(false);
   const [me, setMe] = useState("");
   const [allies, setAllies] = useState<string[]>(["", "", "", ""]);
   const [enemies, setEnemies] = useState<string[]>(["", "", "", "", ""]);
+  const [mayhem, setMayhem] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -144,6 +248,7 @@ export function ManualPanel({ active }: { active: boolean }) {
       me: resolve(me),
       allies: allies.filter(Boolean).map(resolve),
       enemies: enemies.filter(Boolean).map(resolve),
+      mayhem,
     };
     const r = await fetch("/api/manual", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -183,6 +288,10 @@ export function ManualPanel({ active }: { active: boolean }) {
             </div>
           </div>
           <div className="row">
+            <label className="row">
+              <input type="checkbox" checked={mayhem} onChange={(e) => setMayhem(e.target.checked)} />
+              ARAM: Mayhem
+            </label>
             <button onClick={submit} disabled={!me}>Calcular</button>
             {active && (
               <button onClick={() => fetch("/api/manual", { method: "DELETE" })}>Salir del modo manual</button>

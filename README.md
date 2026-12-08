@@ -7,10 +7,20 @@ Te dice qué build armar en ARAM según si quieres **aguantar** o **hacer daño*
 2. `cp .env.example .env` y ajusta `LOL_DIR` si League no está en la ruta por defecto.
 3. `docker compose up -d --build`
 4. Abre http://localhost:8080 en tu segundo monitor, o desde el celular: `http://IP-DE-TU-PC:8080`.
+   Si el 8080 ya está ocupado, cambia `UI_PORT` en el `.env`.
+
+## Qué ves
+- **Aguantar o hacer daño**: al entrar a selección de campeón te lo pregunta y te sugiere uno con su motivo.
+- **Builds**: opción A, una variante, y la del otro objetivo. Los ítems que ya compraste quedan fijos y marcados.
+- **Banca**: en selección de campeón te dice cuál de la banca encaja mejor con tus aliados y por qué;
+  tu pick actual aparece al final como referencia.
+- **Aumentos de Mayhem**: Riot no los publica por API, así que el panel te deja escribir los 3 que te
+  ofrecen y marcar qué hacen; los rankea con las mismas reglas. Si anotas el aumento en
+  `backend/data/mayhem_augments.json` ya no tienes que marcar sus etiquetas otra vez.
 
 ## Probar sin jugar
 - Pon `LIVE_SOURCE=demo` en `.env` y ejecuta `docker compose up -d`, o
-- usa "Modo manual" en la UI.
+- usa "Modo manual" en la UI (la casilla *ARAM: Mayhem* te deja probar el panel de aumentos).
 
 ## Si no detecta la partida (plan B)
 1. Pon `LIVE_SOURCE=push` en `.env` y ejecuta `docker compose up -d`.

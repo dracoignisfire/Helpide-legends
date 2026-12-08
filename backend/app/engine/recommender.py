@@ -4,6 +4,8 @@ from __future__ import annotations
 import time
 
 from ..static_data import StaticData
+from . import augments as augments_engine
+from .champselect import rank_bench
 from .match import Match, Player
 from .profiles import (ARCHETYPE_LABELS, FRONTLINE, SQUISHY, TeamProfile, archetype_of, physical_share,
                        team_profile)
@@ -112,12 +114,13 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
     }
 
 
-def build_state(match: Match, static: StaticData, mode: str | None) -> dict:
+def build_state(match: Match, static: StaticData, mode: str | None,
+                augments: list[augments_engine.Offered] | None = None) -> dict:
     state: dict = {
         "status": match.phase, "patch": static.version, "isAram": match.is_aram, "isMayhem": match.is_mayhem,
         "gameMode": match.game_mode, "queueId": match.queue_id, "mode": mode,
         "modeConfirmed": mode is not None, "me": None, "allies": [], "enemies": [], "bench": [],
-        "recommendation": None, "message": "", "updatedAt": time.time(),
+        "benchRanking": [], "augments": [], "recommendation": None, "message": "", "updatedAt": time.time(),
     }
     if match.phase == "waiting":
         state["message"] = "Esperando una partida de ARAM… Abre League of Legends o usa el modo manual."
@@ -130,17 +133,24 @@ def build_state(match: Match, static: StaticData, mode: str | None) -> dict:
         return state
     notes = []
     if match.is_mayhem:
-        notes.append("ARAM: Mayhem: los aumentos no tienen API oficial; la build no los considera.")
+        notes.append("ARAM: Mayhem: los aumentos no tienen API oficial. Anótalos en el panel "
+                     "para que los rankee; la build de ítems no los tiene en cuenta.")
     if match.phase in ("champ_select", "in_game") and not match.is_aram:
         notes.append("Esta partida no parece ARAM: las sugerencias asumen reglas de ARAM.")
     if match.phase == "champ_select":
         notes.append("Los enemigos se conocen al cargar: por ahora es una build base según tu equipo.")
     state["message"] = " ".join(notes)
+    rec = recommend(static, match.me, match.allies, match.enemies, mode)
     state.update(
         me=champ_out(static, match.me, True),
         allies=[champ_out(static, p) for p in match.allies],
         enemies=[champ_out(static, p) for p in match.enemies],
         bench=[champ_out(static, Player(k)) for k in match.bench],
-        recommendation=recommend(static, match.me, match.allies, match.enemies, mode),
+        recommendation=rec,
     )
+    if match.bench:
+        state["benchRanking"] = rank_bench(static, match.me, match.allies, match.bench)
+    if match.is_mayhem and augments:
+        state["augments"] = augments_engine.rank(augments, static, rec["archetype"], rec["mode"],
+                                                 team_profile(match.enemies, static))
     return state

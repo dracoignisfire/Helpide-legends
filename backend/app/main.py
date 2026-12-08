@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import llm
 from .config import settings
+from .engine.augments import Offered, load_catalog, tag_vocabulary
 from .engine.match import Match, Player
 from .live.hub import Hub
 from .live.sources import PushSource, RawSnapshot, make_source
@@ -55,6 +56,16 @@ class ManualIn(BaseModel):
     me: str
     allies: list[str] = Field(default_factory=list, max_length=4)
     enemies: list[str] = Field(default_factory=list, max_length=5)
+    mayhem: bool = False  # para probar el panel de aumentos sin estar en una partida KIWI
+
+
+class AugmentIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+
+
+class AugmentsIn(BaseModel):
+    offered: list[AugmentIn] = Field(default_factory=list, max_length=3)
 
 
 @app.get("/api/health")
@@ -90,7 +101,8 @@ async def manual(body: ManualIn) -> dict[str, Any]:
         return key
 
     match = Match(
-        phase="manual", game_mode="ARAM", map_id=12, me=Player(resolve(body.me)),
+        phase="manual", game_mode="KIWI" if body.mayhem else "ARAM",
+        queue_id=2400 if body.mayhem else 450, map_id=12, me=Player(resolve(body.me)),
         allies=[Player(resolve(a)) for a in body.allies if a.strip()],
         enemies=[Player(resolve(e)) for e in body.enemies if e.strip()],
     )
@@ -101,6 +113,26 @@ async def manual(body: ManualIn) -> dict[str, Any]:
 @app.delete("/api/manual")
 async def clear_manual() -> dict[str, Any]:
     await hub().set_manual(None)
+    return hub().state
+
+
+@app.get("/api/augments")
+async def augments_meta() -> dict[str, Any]:
+    """Vocabulario de etiquetas + lo que ya tengas anotado en data/mayhem_augments.json."""
+    catalog = load_catalog(hub().static)
+    return {"tags": tag_vocabulary(), "catalog": [{"name": n, "tags": t} for n, t in sorted(catalog.items())]}
+
+
+@app.post("/api/augments")
+async def set_augments(body: AugmentsIn) -> dict[str, Any]:
+    await hub().set_augments([Offered(name=a.name.strip(), tags=tuple(a.tags)) for a in body.offered
+                              if a.name.strip()])
+    return hub().state
+
+
+@app.delete("/api/augments")
+async def clear_augments() -> dict[str, Any]:
+    await hub().set_augments([])
     return hub().state
 
 

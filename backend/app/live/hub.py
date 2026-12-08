@@ -5,6 +5,7 @@ import asyncio
 import logging
 from typing import Any
 
+from ..engine.augments import Offered
 from ..engine.match import Match, match_from_raw
 from ..engine.recommender import build_state
 from ..static_data import StaticData
@@ -16,9 +17,10 @@ class Hub:
     def __init__(self, static: StaticData, source: Any, interval: float) -> None:
         self.static, self.source, self.interval = static, source, interval
         self.mode: str | None = None
+        self.augments: list[Offered] = []
         self.manual: Match | None = None
         self.match = Match()
-        self.state: dict = build_state(self.match, static, None)
+        self.state: dict = build_state(self.match, static, None, [])
         self.clients: set = set()
         self._sig: tuple | None = None
         self._phase = "waiting"
@@ -43,16 +45,21 @@ class Hub:
                 self.manual = None  # la partida real manda
             if match.phase == "champ_select" and self._phase != "champ_select":
                 self.mode = None  # partida nueva: volver a preguntar
+                self.augments = []  # los aumentos son de la partida anterior
             self._phase = match.phase
-            sig = (match.signature(), self.mode)
+            sig = (match.signature(), self.mode, tuple(self.augments))
             if sig == self._sig and not force:
                 return
             self._sig, self.match = sig, match
-            self.state = build_state(match, self.static, self.mode)
+            self.state = build_state(match, self.static, self.mode, self.augments)
         await self.broadcast()
 
     async def set_mode(self, mode: str) -> None:
         self.mode = mode
+        await self.update(self.match, force=True)
+
+    async def set_augments(self, offered: list[Offered]) -> None:
+        self.augments = offered
         await self.update(self.match, force=True)
 
     async def set_manual(self, match: Match | None) -> None:

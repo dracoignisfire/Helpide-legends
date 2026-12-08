@@ -18,9 +18,19 @@ export interface Recommendation {
   enemyProfile: Profile; allyProfile: Profile; knownEnemies: number;
 }
 
+export interface BenchPick {
+  key: string; name: string; image: string; archetype: string; archetypeLabel: string;
+  score: number; reasons: string[]; isCurrent: boolean;
+}
+
+export interface AugmentPick { name: string; tags: string[]; score: number; reasons: string[]; pick: boolean; }
+export interface AugmentTag { tag: string; label: string; }
+export interface AugmentsMeta { tags: AugmentTag[]; catalog: { name: string; tags: string[] }[]; }
+
 export interface AppState {
   status: "waiting" | "loading" | "champ_select" | "in_game" | "manual";
   patch: string; isAram: boolean; isMayhem: boolean; gameMode: string | null; queueId: number | null;
   mode: Mode | null; modeConfirmed: boolean; me: Champ | null; allies: Champ[]; enemies: Champ[];
-  bench: Champ[]; recommendation: Recommendation | null; message: string; updatedAt: number;
+  bench: Champ[]; benchRanking: BenchPick[]; augments: AugmentPick[];
+  recommendation: Recommendation | null; message: string; updatedAt: number;
 }

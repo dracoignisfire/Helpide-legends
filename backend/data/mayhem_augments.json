@@ -1,0 +1,6 @@
+{
+  "_comment": "Aumentos de ARAM: Mayhem. Riot no los expone por ninguna API oficial, asi que se escriben a mano en la UI. Este archivo es tu catalogo: cada vez que anotes aqui un aumento con sus etiquetas, el panel ya no te pide marcarlas.",
+  "_etiquetas": "ad ap as crit ah ms lifesteal heal_power hp armor mr tenacity shield heal cc poke burst anti_heal anti_tank utility",
+  "_ejemplo": {"Nombre exacto del aumento": ["ad", "as", "lifesteal"]},
+  "catalogo": {}
+}

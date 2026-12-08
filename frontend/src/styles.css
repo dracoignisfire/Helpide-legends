@@ -61,3 +61,14 @@ button.link { background: none; border: none; color: var(--muted); padding: 0; }
 .manual-grid h3 { font-size: 13px; margin: 0 0 6px; }
 .manual input { width: 100%; margin-bottom: 4px; padding: 6px 8px; background: #0f1520; color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
 .error { color: var(--bad); }
+.champs.bench li { align-items: flex-start; }
+.champs li.best { outline: 1px solid var(--ok); border-radius: 8px; padding: 2px; }
+.augment-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.augment-row input { flex: 1; min-width: 160px; padding: 6px 8px; background: #0f1520; color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; margin: 2px 0 6px; }
+.chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; }
+.chip.on { background: var(--accent); color: #111; border-color: var(--accent); }
+.augments { margin: 10px 0 0; padding-left: 20px; }
+.augments li { margin-bottom: 6px; }
+.augments li.pick strong { color: var(--accent); }
+code { background: #0f1520; padding: 1px 4px; border-radius: 4px; font-size: 12px; }

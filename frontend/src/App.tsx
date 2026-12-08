@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useLiveState } from "./useLiveState";
 import type { AppState, Mode } from "./types";
-import { BuildCard, ChampList, ItemIcon, ManualPanel, ModeSelector, ProfileBars } from "./components";
+import {
+  AugmentPanel, BenchRanking, BuildCard, ChampList, ItemIcon, ManualPanel, ModeSelector, ProfileBars,
+} from "./components";
 
 const STATUS_LABEL: Record<AppState["status"], string> = {
   waiting: "Esperando partida", loading: "Cargando partida", champ_select: "Selección de campeón",
@@ -66,12 +68,11 @@ export default function App() {
                 : <p className="muted">Se conocen al cargar la partida.</p>}
               <ProfileBars profile={rec.enemyProfile} />
             </div>
-            {state.bench.length > 0 && (
-              <div className="card"><h2>Banca</h2><ChampList champs={state.bench} /></div>
-            )}
+            <BenchRanking rows={state.benchRanking} />
           </section>
 
           <section className="col">
+            {state.isMayhem && <AugmentPanel ranked={state.augments} />}
             {rec.nextItem && state.status === "in_game" && (
               <div className="card highlight">
                 <h2>Próximo ítem</h2>

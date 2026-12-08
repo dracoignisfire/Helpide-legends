@@ -104,6 +104,7 @@ class StaticData:
     items: dict[int, Item]
     champ_overrides: dict[str, Any] = field(default_factory=dict)
     core_builds: dict[str, list[str]] = field(default_factory=dict)
+    mayhem_augments: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.by_num_id = {c.num_id: c for c in self.champions.values()}
@@ -298,6 +299,7 @@ async def load_static_data(cache_dir: str, locale: str, pinned_version: str = ""
         items=build_items(version, items_en, items_loc, item_ov),
         champ_overrides=_read_json(DATA_DIR / "champion_overrides.json"),
         core_builds=_read_json(DATA_DIR / "core_builds.json"),
+        mayhem_augments=_read_json(DATA_DIR / "mayhem_augments.json"),
     )
     _warn_unknown(static, item_ov, items_en)
     return static

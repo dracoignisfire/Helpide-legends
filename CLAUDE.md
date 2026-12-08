@@ -23,8 +23,12 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
   entre equipos: nunca indexar jugadores por campeón.
 - backend/app/engine/profiles.py — arquetipo del campeón, vector de amenaza, perfil de equipo (0..1 por dimensión).
 - backend/app/engine/scoring.py — puntuación de ítems, elegibilidad, armado greedy de builds.
+- backend/app/engine/champselect.py — ranking de la banca por encaje con los aliados (hueco de primera línea,
+  mezcla AD/AP, control, poke/sustento, multiplicadores de ARAM). Tu pick actual va al final como referencia.
+- backend/app/engine/augments.py — aumentos de Mayhem por etiquetas (TAG_LABELS). Sin API oficial: el panel
+  pide nombre + etiquetas y data/mayhem_augments.json es el catálogo que el usuario va llenando.
 - backend/app/engine/recommender.py — sugerencia de modo, opciones A/B/otro modo, situacionales, JSON de estado.
-- backend/data/*.json — overrides editables (reiniciar backend tras editarlos).
+- backend/data/*.json — overrides editables + catálogo de aumentos (reiniciar backend tras editarlos).
 - frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
 - bridge/bridge.py — plan B nativo que envía snapshots a POST /api/ingest.
 
@@ -61,3 +65,6 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - ARAM: cola 450 / gameMode ARAM / mapa 12. Mayhem: cola 2400 / gameMode KIWI.
 - Riot API (fase 2): dev key caduca cada 24 h; personal key 20 req/s y 100 req/2 min. La clave nunca va al frontend.
 - Meraki es comunitario y opcional: si falla, se sigue con Data Dragon y overrides.
+- Data Dragon publica copias de ítems de otros modos (Arena 12xxxx/22xxxx, throwback 77xxxx, Golden Spatula
+  994403) marcadas como comprables en el mapa 12: se filtran por MODE_VARIANT_ID (ids de 6 cifras).
+- En 16.23.1 Guardian Angel trae maps["12"] = false, así que no hay ítem con `revive` en ARAM.
