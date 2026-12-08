@@ -1,0 +1,4 @@
+{
+  "_comment": "Opcional. Campeón (id Data Dragon) -> nombres de ítems en inglés que siempre quieres considerar. La fase 2 lo reemplaza con estadísticas.",
+  "_ejemplo": {"Jinx": ["Kraken Slayer", "Infinity Edge"]}
+}

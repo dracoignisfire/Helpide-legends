@@ -1,0 +1,101 @@
+"""Snapshot normalizado de la partida, independiente de la fuente."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from ..live.sources import RawSnapshot
+
+if TYPE_CHECKING:
+    from ..static_data import StaticData
+
+ARAM_MODES = {"ARAM", "KIWI"}  # KIWI = ARAM: Mayhem
+ARAM_QUEUES = {450, 2400}
+MAYHEM_MODES, MAYHEM_QUEUES = {"KIWI"}, {2400}
+
+
+@dataclass(frozen=True)
+class Player:
+    key: str
+    items: tuple[int, ...] = ()
+
+
+@dataclass
+class Match:
+    phase: str = "waiting"  # waiting | loading | champ_select | in_game | manual
+    game_mode: str | None = None
+    queue_id: int | None = None
+    map_id: int | None = None
+    me: Player | None = None
+    allies: list[Player] = field(default_factory=list)
+    enemies: list[Player] = field(default_factory=list)
+    bench: list[str] = field(default_factory=list)
+    game_time: float = 0.0
+
+    @property
+    def is_aram(self) -> bool:
+        return self.game_mode in ARAM_MODES or self.queue_id in ARAM_QUEUES or self.map_id == 12
+
+    @property
+    def is_mayhem(self) -> bool:
+        return self.game_mode in MAYHEM_MODES or self.queue_id in MAYHEM_QUEUES
+
+    def signature(self) -> tuple:
+        return (self.phase, self.game_mode, self.queue_id, self.me,
+                tuple(self.allies), tuple(self.enemies), tuple(self.bench))
+
+
+def _player(p: dict, static: StaticData) -> Player:
+    key = static.champion_key(p.get("rawChampionName")) or static.champion_key(p.get("championName"))
+    items = tuple(int(i["itemID"]) for i in (p.get("items") or []) if isinstance(i, dict) and i.get("itemID"))
+    return Player(key or str(p.get("championName") or "?"), items)
+
+
+def _from_live(raw: RawSnapshot, live: dict, players: list, static: StaticData) -> Match:
+    me_id = str(live.get("activePlayerName") or "")
+
+    def is_me(p: dict) -> bool:
+        ids = {p.get("riotId"), p.get("summonerName"), f"{p.get('riotIdGameName')}#{p.get('riotIdTagLine')}"}
+        return bool(me_id) and me_id in ids
+
+    me_raw = next((p for p in players if is_me(p)), None)
+    my_team = (me_raw or {}).get("team", "ORDER")
+    game = live.get("gameData") or {}
+    return Match(
+        phase="in_game", game_mode=game.get("gameMode") or raw.lcu_game_mode, queue_id=raw.lcu_queue_id,
+        map_id=game.get("mapNumber"), me=_player(me_raw, static) if me_raw else None,
+        allies=[_player(p, static) for p in players if p.get("team") == my_team and p is not me_raw],
+        enemies=[_player(p, static) for p in players if p.get("team") != my_team],
+        game_time=float(game.get("gameTime") or 0.0),
+    )
+
+
+def _from_champ_select(raw: RawSnapshot, cs: dict, static: StaticData) -> Match:
+    local = cs.get("localPlayerCellId")
+    team = [m for m in (cs.get("myTeam") or []) if isinstance(m, dict)]
+    me_raw = next((m for m in team if m.get("cellId") == local), None)
+
+    def key(cid: Any) -> str | None:
+        try:
+            return static.champion_key(int(cid)) if cid else None
+        except (TypeError, ValueError):
+            return None
+
+    me_key = key((me_raw or {}).get("championId"))
+    allies = [Player(k) for m in team if m is not me_raw and (k := key(m.get("championId")))]
+    bench_raw = cs.get("benchChampions") or [{"championId": c} for c in (cs.get("benchChampionIds") or [])]
+    bench = [k for b in bench_raw if isinstance(b, dict) and (k := key(b.get("championId")))]
+    return Match(phase="champ_select", game_mode=raw.lcu_game_mode, queue_id=raw.lcu_queue_id,
+                 me=Player(me_key) if me_key else None, allies=allies, bench=bench)
+
+
+def match_from_raw(raw: RawSnapshot, static: StaticData) -> Match:
+    live = raw.live or {}
+    players = live.get("allPlayers") or []
+    if isinstance(players, list) and players:
+        return _from_live(raw, live, players, static)
+    if raw.lcu_phase == "ChampSelect" and isinstance(raw.champ_select, dict):
+        return _from_champ_select(raw, raw.champ_select, static)
+    if raw.lcu_phase in ("GameStart", "InProgress"):
+        return Match(phase="loading", game_mode=raw.lcu_game_mode, queue_id=raw.lcu_queue_id)
+    return Match()

@@ -1,0 +1,117 @@
+import { useEffect, useState } from "react";
+import { useLiveState } from "./useLiveState";
+import type { AppState, Mode } from "./types";
+import { BuildCard, ChampList, ItemIcon, ManualPanel, ModeSelector, ProfileBars } from "./components";
+
+const STATUS_LABEL: Record<AppState["status"], string> = {
+  waiting: "Esperando partida", loading: "Cargando partida", champ_select: "Selección de campeón",
+  in_game: "En partida", manual: "Modo manual",
+};
+
+export default function App() {
+  const { state, connected, send } = useLiveState();
+  const [explain, setExplain] = useState("");
+  const [explaining, setExplaining] = useState(false);
+  const rec = state?.recommendation ?? null;
+  const buildKey = rec ? `${rec.mode}:${rec.builds[0]?.items.map((i) => i.id).join(",")}` : "";
+
+  useEffect(() => { setExplain(""); }, [buildKey]);
+
+  const chooseMode = (mode: Mode) => send({ type: "mode", mode });
+
+  async function askExplain() {
+    setExplaining(true);
+    try {
+      const r = await fetch("/api/explain", { method: "POST" });
+      const data = await r.json();
+      setExplain(r.ok ? data.text : `⚠️ ${data.detail ?? "No disponible"}`);
+    } catch {
+      setExplain("⚠️ No se pudo contactar al backend");
+    } finally {
+      setExplaining(false);
+    }
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <h1>ARAM Counter</h1>
+        <span className={`dot ${connected ? "ok" : "off"}`} title={connected ? "Conectado" : "Desconectado"} />
+        <span className="muted">{state ? STATUS_LABEL[state.status] : "Conectando…"}</span>
+        {state?.isMayhem && <span className="badge">Mayhem</span>}
+        <span className="spacer" />
+        {state?.patch && <span className="muted">Parche {state.patch}</span>}
+      </header>
+
+      {state?.message && <div className="notice">{state.message}</div>}
+
+      {state && rec && state.me && (
+        <main className="grid">
+          <section className="col">
+            <ModeSelector mode={state.mode} confirmed={state.modeConfirmed} suggested={rec.suggestedMode}
+              reason={rec.suggestedReason} onChoose={chooseMode} />
+            <div className="card">
+              <h2>Tu campeón · {rec.archetypeLabel}</h2>
+              <ChampList champs={[state.me]} />
+            </div>
+            <div className="card">
+              <h2>Aliados</h2>
+              <ChampList champs={state.allies} />
+              <ProfileBars profile={rec.allyProfile} compact />
+            </div>
+            <div className="card">
+              <h2>Enemigos</h2>
+              {state.enemies.length
+                ? <ChampList champs={state.enemies} />
+                : <p className="muted">Se conocen al cargar la partida.</p>}
+              <ProfileBars profile={rec.enemyProfile} />
+            </div>
+            {state.bench.length > 0 && (
+              <div className="card"><h2>Banca</h2><ChampList champs={state.bench} /></div>
+            )}
+          </section>
+
+          <section className="col">
+            {rec.nextItem && state.status === "in_game" && (
+              <div className="card highlight">
+                <h2>Próximo ítem</h2>
+                <div className="row">
+                  <ItemIcon item={rec.nextItem} size={56} />
+                  <div className="grow">
+                    <strong>{rec.nextItem.name}</strong>
+                    <ul className="reasons">{rec.nextItem.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                  </div>
+                </div>
+              </div>
+            )}
+            {rec.builds.map((b) => <BuildCard key={b.title} build={b} />)}
+            {rec.situational.length > 0 && (
+              <div className="card">
+                <h2>Situacionales contra esta composición</h2>
+                <div className="build">
+                  {rec.situational.map((it) => (
+                    <div className="build-item" key={it.id}>
+                      <ItemIcon item={it} size={40} />
+                      <div className="grow">
+                        <strong>{it.name}</strong>
+                        <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="card">
+              <button onClick={askExplain} disabled={explaining}>
+                {explaining ? "Pensando…" : "Explicar con IA local (opcional)"}
+              </button>
+              {explain && <p className="explain">{explain}</p>}
+            </div>
+          </section>
+        </main>
+      )}
+
+      <ManualPanel active={state?.status === "manual"} />
+    </div>
+  );
+}

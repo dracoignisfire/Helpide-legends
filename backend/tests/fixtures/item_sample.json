@@ -1,0 +1,534 @@
+{
+ "type": "item",
+ "version": "16.23.1",
+ "data": {
+  "1001": {
+   "name": "Boots",
+   "gold": {
+    "base": 300,
+    "purchasable": true,
+    "total": 300,
+    "sell": 210
+   },
+   "tags": [
+    "Boots"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>25</attention> Move Speed</stats><br><br></mainText>",
+   "into": [
+    "3005",
+    "3047",
+    "3008",
+    "3006",
+    "3009",
+    "3010",
+    "3020",
+    "3111",
+    "3117",
+    "3158"
+   ]
+  },
+  "1037": {
+   "name": "Pickaxe",
+   "gold": {
+    "base": 875,
+    "purchasable": true,
+    "total": 875,
+    "sell": 613
+   },
+   "tags": [
+    "Damage"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>25</attention> Attack Damage</stats><br><br></mainText>",
+   "into": [
+    "667666",
+    "3071",
+    "6333",
+    "3031",
+    "3153",
+    "6701",
+    "2020",
+    "2517",
+    "3087",
+    "6695",
+    "2523",
+    "3053",
+    "3072",
+    "3124",
+    "3181",
+    "3139",
+    "3161",
+    "6029",
+    "6035",
+    "6673",
+    "6676",
+    "6692"
+   ]
+  },
+  "2052": {
+   "name": "Poro-Snax",
+   "gold": {
+    "base": 0,
+    "purchasable": false,
+    "total": 0,
+    "sell": 0
+   },
+   "tags": [],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": true,
+    "453": true
+   },
+   "description": "<mainText><stats></stats><br><br><active>Active - Consume:</active> Serves a scrumptious scoop to a nearby Poro, causing it to grow in size.<br><br><flavorText>This savory blend of Avarosan hen and local Freljordian herbs—picked daily and flash-frozen—contains the essential nutrients necessary to keep your Poro cool and calm.<br><br>All proceeds will be donated towards preserving the habitat of the endangered Spotted Poro.</flavorText></mainText>",
+   "inStore": false
+  },
+  "2504": {
+   "name": "Kaenic Rookern",
+   "gold": {
+    "base": 800,
+    "purchasable": true,
+    "total": 2900,
+    "sell": 2030
+   },
+   "tags": [
+    "Health",
+    "SpellBlock",
+    "HealthRegen"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>400</attention> Health<br><attention>80</attention> Magic Resist<br><attention>100%</attention> Base Health Regen</stats><br><br><passive>Magebane</passive><br>After not taking magic damage for 15 seconds, gain a <shield>magic shield</shield>. </mainText>"
+  },
+  "3006": {
+   "name": "Berserker's Greaves",
+   "gold": {
+    "base": 300,
+    "purchasable": true,
+    "total": 1100,
+    "sell": 770
+   },
+   "tags": [
+    "AttackSpeed",
+    "Boots"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>30%</attention> Attack Speed<br><attention>45</attention> Move Speed</stats><br><br></mainText>",
+   "into": [
+    "3172"
+   ]
+  },
+  "3026": {
+   "name": "Guardian Angel",
+   "gold": {
+    "base": 800,
+    "purchasable": true,
+    "total": 3200,
+    "sell": 1280
+   },
+   "tags": [
+    "Armor",
+    "Damage"
+   ],
+   "maps": {
+    "11": true,
+    "12": false,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>55</attention> Attack Damage<br><attention>45</attention> Armor</stats><br><br><passive>Rebirth</passive><br>Upon taking lethal damage, restores <healing>50% base Health</healing> and <scaleMana>100% max Mana</scaleMana> after 4 seconds of <keyword>Stasis</keyword>.</mainText>"
+  },
+  "3033": {
+   "name": "Mortal Reminder",
+   "gold": {
+    "base": 150,
+    "purchasable": true,
+    "total": 3000,
+    "sell": 2100
+   },
+   "tags": [
+    "Damage",
+    "CriticalStrike",
+    "ArmorPenetration"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>35</attention> Attack Damage<br><attention>30%</attention> Armor Penetration<br><attention>25%</attention> Critical Strike Chance</stats><br><br><passive>Grievous Wounds</passive><br>Dealing physical damage applies <keyword>40% Wounds</keyword> to enemy champions for 3 seconds.</mainText>"
+  },
+  "3053": {
+   "name": "Sterak's Gage",
+   "gold": {
+    "base": 775,
+    "purchasable": true,
+    "total": 3200,
+    "sell": 2240
+   },
+   "tags": [
+    "Health",
+    "Damage",
+    "Tenacity"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>400</attention> Health<br><attention>20%</attention> Tenacity</stats><br><br><passive>The Claws that Catch</passive><br>Gain <scaleAD>bonus Attack Damage</scaleAD>.<br><br><passive>Lifeline</passive><br>Taking damage that would reduce your Health below 30% grants a <shield>decaying Shield</shield> for 4.5 seconds.</mainText>"
+  },
+  "3075": {
+   "name": "Thornmail",
+   "gold": {
+    "base": 450,
+    "purchasable": true,
+    "total": 2450,
+    "sell": 1715
+   },
+   "tags": [
+    "Health",
+    "Armor"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>150</attention> Health<br><attention>75</attention> Armor</stats><br><br><passive>Thorns</passive><br>When struck by an Attack, deal <magicDamage>magic damage</magicDamage> to the attacker and apply 40% <keyword>Wounds</keyword> for 3 seconds if they are a champion.</mainText>"
+  },
+  "3084": {
+   "name": "Heartsteel",
+   "gold": {
+    "base": 400,
+    "purchasable": true,
+    "total": 3000,
+    "sell": 2100
+   },
+   "tags": [
+    "Health",
+    "HealthRegen"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>900</attention> Health<br><attention>100%</attention> Base Health Regen</stats><br><br><passive>Colossal Consumption</passive> (0s) per target<br>If an enemy champion is nearby for a few seconds, your next Attack against them deals <physicalDamage>70 plus 6%</physicalDamage> of your max Health as <physicalDamage>bonus physical damage</physicalDamage> and grants <scaleHealth>10%</scaleHealth> of the damage as <scaleHealth>max Health.</scaleHealth><br><br><passive>Goliath</passive><br>For each <scaleHealth>1000 max Health</scaleHealth>, gain 3% increased size, up to 30%. </mainText>"
+  },
+  "3102": {
+   "name": "Banshee's Veil",
+   "gold": {
+    "base": 200,
+    "purchasable": true,
+    "total": 3000,
+    "sell": 2100
+   },
+   "tags": [
+    "SpellBlock",
+    "SpellDamage"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>105</attention> Ability Power<br><attention>40</attention> Magic Resist</stats><br><br><passive>Annul</passive><br>Grants a Spell Shield that blocks the next enemy Ability.</mainText>"
+  },
+  "3139": {
+   "name": "Mercurial Scimitar",
+   "gold": {
+    "base": 125,
+    "purchasable": true,
+    "total": 3200,
+    "sell": 2240
+   },
+   "tags": [
+    "SpellBlock",
+    "Damage",
+    "LifeSteal",
+    "Active",
+    "NonbootsMovement",
+    "Tenacity"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>50</attention> Attack Damage<br><attention>35</attention> Magic Resist<br><attention>10%</attention> Life Steal</stats><br><br><br><br><active>ACTIVE</active><br><active>Quicksilver</active><br>Removes all crowd control debuffs (excluding <keyword>Airborne</keyword>) and grants Move Speed.</mainText>"
+  },
+  "3143": {
+   "name": "Randuin's Omen",
+   "gold": {
+    "base": 800,
+    "purchasable": true,
+    "total": 2700,
+    "sell": 1890
+   },
+   "tags": [
+    "Health",
+    "Armor",
+    "Active",
+    "Slow"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>350</attention> Health<br><attention>75</attention> Armor</stats><br><br><passive>Resilience</passive><br>Receive 30% less damage from Critical Strikes.<br><active>Humility</active><br><keyword>Slow</keyword> nearby enemies by 70% for 2 seconds.</mainText>"
+  },
+  "3153": {
+   "name": "Blade of The Ruined King",
+   "gold": {
+    "base": 725,
+    "purchasable": true,
+    "total": 3200,
+    "sell": 2240
+   },
+   "tags": [
+    "Damage",
+    "AttackSpeed",
+    "LifeSteal",
+    "Slow",
+    "OnHit"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>40</attention> Attack Damage<br><attention>25%</attention> Attack Speed<br><attention>10%</attention> Life Steal</stats><br><br><passive>Mist's Edge</passive><br>Attacks deal <physicalDamage>a percentage</physicalDamage> of enemy's current Health as <physicalDamage>bonus physical damage</physicalDamage> <OnHit>On-Hit</OnHit>.<br><br><passive>Clawing Shadows</passive><br>Attacking a champion 3 times <status>Slows</status> them by 30% for 1 second.</mainText>"
+  },
+  "3157": {
+   "name": "Zhonya's Hourglass",
+   "gold": {
+    "base": 450,
+    "purchasable": true,
+    "total": 3250,
+    "sell": 2275
+   },
+   "tags": [
+    "Armor",
+    "SpellDamage",
+    "Active"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>105</attention> Ability Power<br><attention>50</attention> Armor</stats><br><br><br><br><active>Time Stop</active><br>Enter <keyword>Stasis</keyword> for 2.5 seconds.</mainText>"
+  },
+  "3748": {
+   "name": "Titanic Hydra",
+   "gold": {
+    "base": 50,
+    "purchasable": true,
+    "total": 3300,
+    "sell": 2310
+   },
+   "tags": [
+    "Health",
+    "HealthRegen",
+    "Damage",
+    "OnHit"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>40</attention> Attack Damage<br><attention>600</attention> Health</stats><br><br><passive>Cleave</passive><br>Attacks deal <physicalDamage>physical damage</physicalDamage> on-hit and to enemies behind the target.<br><active>Titanic Crescent</active><br>Empower your next <passive>Cleave</passive> to deal <physicalDamage>bonus physical damage</physicalDamage> <OnHit>On-Hit</OnHit> and deal <physicalDamage>bonus physical damage</physicalDamage> to enemies behind the target.</mainText>"
+  },
+  "6333": {
+   "name": "Death's Dance",
+   "gold": {
+    "base": 275,
+    "purchasable": true,
+    "total": 3300,
+    "sell": 2310
+   },
+   "tags": [
+    "Armor",
+    "Damage",
+    "AbilityHaste"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>60</attention> Attack Damage<br><attention>50</attention> Armor<br><attention>15</attention> Ability Haste</stats><br><br><passive>Ignore Pain</passive><br>A percentage of damage taken is dealt to you over 3 seconds instead.<br><br><passive>Defy</passive><br>When a champion that you damaged within 3 seconds dies, cleanse <passive>Ignore Pain's</passive> remaining damage and restore <healing>Health</healing> over 2 seconds.</mainText>"
+  },
+  "6695": {
+   "name": "Serpent's Fang",
+   "gold": {
+    "base": 625,
+    "purchasable": true,
+    "total": 2500,
+    "sell": 1750
+   },
+   "tags": [
+    "Damage",
+    "ArmorPenetration"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>55</attention> Attack Damage<br><attention>15</attention> Lethality</stats><br><br><passive>Shield Reaver</passive><br>Damaging an enemy champion reduces Shields they gain by % for 3 seconds. <br>If they were not already affected by <passive>Shield Reaver</passive>, reduce Shields on them by %.</mainText>"
+  },
+  "6699": {
+   "name": "Voltaic Cyclosword",
+   "gold": {
+    "base": 963,
+    "purchasable": true,
+    "total": 3000,
+    "sell": 2100
+   },
+   "tags": [
+    "Damage",
+    "Active",
+    "CooldownReduction",
+    "ArmorPenetration",
+    "AbilityHaste"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>55</attention> Attack Damage<br><attention>10</attention> Lethality<br><attention>10</attention> Ability Haste</stats><br><br><passive>Galvanize</passive><br>Damaging an Enemy Champions with an ability triggers <keyword>Energized</keyword> if it is ready.<br><br><passive>Firmament</passive><br>Your <keyword>Energized Attack</keyword> deals <physicalDamage>% target's Current Health as bonus physical damage</physicalDamage> and grants you <scaleLethality>bonus Lethality</scaleLethality> for 4 seconds.</mainText>"
+  },
+  "226668": {
+   "name": "Ultra Hydra",
+   "gold": {
+    "base": 6000,
+    "purchasable": true,
+    "total": 6000,
+    "sell": 4200
+   },
+   "tags": [
+    "Damage",
+    "LifeSteal",
+    "AbilityHaste"
+   ],
+   "maps": {
+    "11": false,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": false
+   },
+   "description": "<mainText><stats><attention>200</attention> Attack Damage<br><attention>25</attention> Ability Haste<br><attention>25</attention> Lethality<br><attention>1000</attention> Health<br><attention>15%</attention> Omnivamp</stats><br><br><active>Ultra Hydra</active>(0s)<br>On active, enhance your next basic attack to deal <physicalDamage>physical damage</physicalDamage> to enemies around you and to enemies behind the target.<active>Ultra Hydra</active>(0s)<br>On active, enhance your next basic attack to deal <physicalDamage>physical damage</physicalDamage> to enemies around you and to enemies behind the target.</mainText>"
+  },
+  "773047": {
+   "name": "Ninja Tabi",
+   "gold": {
+    "base": 375,
+    "purchasable": true,
+    "total": 1000,
+    "sell": 700
+   },
+   "tags": [
+    "Armor",
+    "Boots"
+   ],
+   "maps": {
+    "11": false,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "description": "<mainText><stats><attention>25</attention> Armor</stats><br><br><jadeUnique>Ninja Footwork:</jadeUnique> Blocks <scaleArmor>10%</scaleArmor> of the damage from Basic Attacks.<br><jadeUnique>Enhanced Movement:</jadeUnique> <speed>45 Move Speed</speed></mainText>"
+  },
+  "994403": {
+   "name": "Golden Spatula",
+   "gold": {
+    "base": 2500,
+    "purchasable": true,
+    "total": 2500,
+    "sell": 1750
+   },
+   "tags": [
+    "Health",
+    "SpellBlock",
+    "HealthRegen",
+    "Armor",
+    "Damage",
+    "CriticalStrike",
+    "AttackSpeed",
+    "LifeSteal",
+    "SpellDamage",
+    "Mana",
+    "ManaRegen",
+    "CooldownReduction",
+    "NonbootsMovement"
+   ],
+   "maps": {
+    "11": false,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": false
+   },
+   "description": "<mainText><stats><attention>90</attention> Attack Damage<br><attention>110</attention> Ability Power<br><attention>40%</attention> Attack Speed<br><attention>15%</attention> Critical Strike Chance<br><attention>200</attention> Health<br><attention>20</attention> Armor<br><attention>20</attention> Magic Resist<br><attention>200</attention> Mana<br><attention>20</attention> Ability Haste<br><attention>10%</attention> Move Speed<br><attention>10%</attention> Life Steal<br><attention>50%</attention> Base Health Regen<br><attention>100%</attention> Base Mana Regen</stats><br><br><passive>Doing Something</passive><br>You are permanently On Fire!<br><br><flavorText>\"It must do something...<br>Declined, it does EVERYTHING\"</flavorText></mainText>"
+  }
+ }
+}

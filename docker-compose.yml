@@ -1,0 +1,48 @@
+name: aram-counter
+
+services:
+  backend:
+    build: ./backend
+    environment:
+      LIVE_SOURCE: ${LIVE_SOURCE:-direct}
+      LIVE_HOST: ${LIVE_HOST:-host.docker.internal}
+      LOCKFILE_PATH: /lol/lockfile
+      DISPLAY_LOCALE: ${DISPLAY_LOCALE:-es_MX}
+      POLL_INTERVAL: ${POLL_INTERVAL:-1.0}
+      CACHE_DIR: /cache
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
+    volumes:
+      - type: bind
+        source: "${LOL_DIR:-C:/Riot Games/League of Legends}"
+        target: /lol
+        read_only: true
+      - type: volume
+        source: cache
+        target: /cache
+      - type: bind
+        source: ./backend/data
+        target: /app/data
+        read_only: true
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "${UI_BIND:-0.0.0.0}:${UI_PORT:-8080}:80"
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["llm"]
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  cache:
+  ollama:

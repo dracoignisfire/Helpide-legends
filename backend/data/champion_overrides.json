@@ -1,0 +1,37 @@
+{
+  "_comment": "Claves = id de Data Dragon. Ajusta libremente; reinicia el backend tras editar.",
+  "archetype": {
+    "Kayle": "on_hit", "KogMaw": "on_hit", "Belveth": "on_hit", "MasterYi": "on_hit",
+    "Varus": "marksman", "Senna": "marksman", "Ezreal": "ad_caster", "Jayce": "ad_caster",
+    "Gwen": "ap_bruiser", "Mordekaiser": "ap_bruiser", "Sylas": "ap_bruiser", "Rumble": "ap_bruiser",
+    "Diana": "ap_bruiser", "Lillia": "ap_bruiser", "Teemo": "ap_mage", "Kennen": "ap_mage",
+    "Seraphine": "ap_mage", "Akali": "ap_assassin", "Ekko": "ap_assassin", "Katarina": "ap_assassin",
+    "Evelynn": "ap_assassin", "Fizz": "ap_assassin", "Leblanc": "ap_assassin", "Sona": "enchanter",
+    "Malphite": "tank", "Amumu": "tank", "Zac": "tank"
+  },
+  "physical_share": {
+    "Kayle": 0.45, "Kaisa": 0.55, "Corki": 0.35, "Shyvana": 0.5, "Jax": 0.6, "Varus": 0.8,
+    "Ezreal": 0.85, "Udyr": 0.6, "Gwen": 0.1, "KogMaw": 0.6, "Katarina": 0.35, "Mordekaiser": 0.05,
+    "Kayn": 0.9
+  },
+  "heavy_healing": [
+    "Soraka", "Yuumi", "Sona", "Nami", "Aatrox", "Vladimir", "Sylas", "Swain", "Warwick", "DrMundo",
+    "Briar", "Olaf", "Illaoi", "Volibear", "Fiddlesticks", "Seraphine", "Milio", "Taric", "Samira",
+    "Trundle", "Gwen", "Fiora", "Nasus", "Udyr", "Zac", "Maokai", "Alistar", "Kayn", "Senna", "Irelia",
+    "Darius", "Renekton"
+  ],
+  "heavy_shields": [
+    "Lulu", "Janna", "Karma", "Sett", "Mordekaiser", "Seraphine", "Riven", "Ivern", "Orianna", "Lux",
+    "Shen", "Rakan", "Camille", "Yasuo", "Skarner", "Urgot", "Rumble", "Diana", "Renata", "Milio",
+    "Taric", "Thresh", "Nautilus", "Annie", "Sona", "Galio", "Blitzcrank", "Malphite", "Viktor", "Yone",
+    "Poppy", "Sion"
+  ],
+  "poke": [
+    "Xerath", "Ziggs", "Velkoz", "Lux", "Jayce", "Varus", "Ezreal", "Nidalee", "Zoe", "Hwei", "Caitlyn",
+    "Corki", "Karma", "Heimerdinger", "Mel", "Smolder", "Jhin", "Syndra", "Brand", "Zyra", "Seraphine"
+  ],
+  "auto_attackers": [
+    "MasterYi", "Jax", "Kayle", "Belveth", "Tryndamere", "Yasuo", "Yone", "Fiora", "Irelia", "Shyvana",
+    "Warwick", "Viego", "Udyr", "Gwen", "Nilah", "Briar", "XinZhao", "Trundle", "Olaf"
+  ]
+}

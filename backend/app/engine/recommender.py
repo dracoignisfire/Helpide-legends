@@ -1,0 +1,146 @@
+"""Perfila equipos, sugiere modo y arma las opciones de build para la UI."""
+from __future__ import annotations
+
+import time
+
+from ..static_data import StaticData
+from .match import Match, Player
+from .profiles import (ARCHETYPE_LABELS, FRONTLINE, SQUISHY, TeamProfile, archetype_of, physical_share,
+                       team_profile)
+from .scoring import (MODE_LABELS, Context, Pick, assemble, best_boots, candidates, situational,
+                      weights_for)
+
+_PROFILE_LABELS = {
+    "healing": "Mucha curación", "shields": "Muchos escudos", "cc": "Mucho control",
+    "burst": "Daño explosivo", "poke": "Poke a distancia", "tank": "Mucha primera línea",
+    "autos": "Dependen de autoataques", "crit": "Daño crítico",
+}
+
+
+def suggest_mode(archetype: str, allies: list[Player], static: StaticData) -> tuple[str, str]:
+    frontline = [c.name for p in allies
+                 if (c := static.champions.get(p.key)) and archetype_of(c, static) in FRONTLINE]
+    if archetype == "tank":
+        if len(frontline) >= 2:
+            return "damage", f"Ya tienen primera línea ({', '.join(frontline)}): puedes ir a daño."
+        return "tank", "Eres la primera línea del equipo."
+    if archetype in FRONTLINE and not frontline:
+        return "tank", "Tu equipo no tiene primera línea: te toca aguantar."
+    if archetype in SQUISHY:
+        return "damage", "Tu campeón rinde más haciendo daño desde atrás."
+    return "damage", f"Ya tienen quien aguante ({', '.join(frontline)})."
+
+
+def priors_for(static: StaticData, key: str) -> dict[int, float]:
+    return {iid: 1.0 for name in static.core_builds.get(key, []) if (iid := static.item_id(name)) is not None}
+
+
+def pick_out(p: Pick | None) -> dict | None:
+    if p is None:
+        return None
+    return {"id": p.item.id, "name": p.item.name, "image": p.item.image, "gold": p.item.gold,
+            "score": round(p.score, 2), "reasons": p.reasons, "owned": p.owned}
+
+
+def build_out(title: str, boots: Pick | None, picks: list[Pick]) -> dict:
+    gold = sum(p.item.gold for p in picks) + (boots.item.gold if boots else 0)
+    return {"title": title, "boots": pick_out(boots), "items": [pick_out(p) for p in picks], "totalGold": gold}
+
+
+def profile_out(tp: TeamProfile, enemy: bool) -> dict:
+    out: dict = {"adShare": tp.ad_share, "apShare": tp.ap_share,
+                 **{d: getattr(tp, d) for d in _PROFILE_LABELS}, "highlights": []}
+    if tp.size == 0:
+        out["highlights"] = ["Enemigos desconocidos hasta que cargue la partida." if enemy
+                             else "Sin aliados todavía."]
+        return out
+    hl = [f"Daño: {round(tp.ad_share * 100)}% físico / {round(tp.ap_share * 100)}% mágico"]
+    hl += [f"{label}: {', '.join(tp.top[d])}" for d, label in _PROFILE_LABELS.items()
+           if getattr(tp, d) >= 0.45 and tp.top.get(d)]
+    out["highlights"] = hl
+    return out
+
+
+def champ_out(static: StaticData, p: Player, is_me: bool = False) -> dict:
+    items = [{"id": i, "name": static.items[i].name, "image": static.items[i].image}
+             for i in p.items if i in static.items]
+    c = static.champions.get(p.key)
+    if c is None:
+        return {"key": p.key, "name": p.key, "image": "", "archetype": "", "archetypeLabel": "",
+                "aram": {}, "items": items, "isMe": is_me}
+    arche = archetype_of(c, static)
+    return {"key": c.key, "name": c.name, "image": c.image, "archetype": arche,
+            "archetypeLabel": ARCHETYPE_LABELS[arche], "aram": c.aram, "items": items, "isMe": is_me}
+
+
+def recommend(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
+              mode: str | None = None) -> dict:
+    champ = static.champions[me.key]
+    arche = archetype_of(champ, static)
+    enemy, ally = team_profile(enemies, static), team_profile(allies, static)
+    suggested, reason = suggest_mode(arche, allies, static)
+    active = mode if mode in MODE_LABELS else suggested
+    physical, priors = physical_share(champ, static), priors_for(static, champ.key)
+    owned = [static.items[i] for i in me.items if i in static.items]
+    owned_boots = [i for i in owned if i.is_boots]
+    owned_main = [i for i in owned if not i.is_boots]
+
+    def ctx_for(m: str) -> Context:
+        return Context(static=static, me=champ, archetype=arche, mode=m, enemy=enemy, ally=ally,
+                       weights=weights_for(arche, m, physical), priors=priors)
+
+    ctx = ctx_for(active)
+    pool = candidates(ctx)
+    main = assemble(ctx, pool, owned_main)
+    builds = [build_out(f"Opción A · {MODE_LABELS[active]}", best_boots(ctx, owned_boots), main)]
+    first_new = next((p for p in main if not p.owned), None)
+    if first_new is not None:
+        variant = assemble(ctx, pool, owned_main, exclude={first_new.item.id})
+        if {p.item.id for p in variant} != {p.item.id for p in main}:
+            builds.append(build_out(f"Opción B · {MODE_LABELS[active]} (variante)",
+                                    best_boots(ctx, owned_boots), variant))
+    other = "damage" if active == "tank" else "tank"
+    octx = ctx_for(other)
+    builds.append(build_out(f"Si prefieres {MODE_LABELS[other].lower()}", best_boots(octx, owned_boots),
+                            assemble(octx, candidates(octx), owned_main)))
+    return {
+        "mode": active, "suggestedMode": suggested, "suggestedReason": reason,
+        "archetype": arche, "archetypeLabel": ARCHETYPE_LABELS[arche], "builds": builds,
+        "situational": [pick_out(p) for p in situational(ctx, pool, main)],
+        "nextItem": pick_out(first_new), "enemyProfile": profile_out(enemy, True),
+        "allyProfile": profile_out(ally, False), "knownEnemies": len(enemies),
+    }
+
+
+def build_state(match: Match, static: StaticData, mode: str | None) -> dict:
+    state: dict = {
+        "status": match.phase, "patch": static.version, "isAram": match.is_aram, "isMayhem": match.is_mayhem,
+        "gameMode": match.game_mode, "queueId": match.queue_id, "mode": mode,
+        "modeConfirmed": mode is not None, "me": None, "allies": [], "enemies": [], "bench": [],
+        "recommendation": None, "message": "", "updatedAt": time.time(),
+    }
+    if match.phase == "waiting":
+        state["message"] = "Esperando una partida de ARAM… Abre League of Legends o usa el modo manual."
+        return state
+    if match.phase == "loading":
+        state["message"] = "Cargando la partida…"
+        return state
+    if match.me is None or match.me.key not in static.champions:
+        state["message"] = "Todavía no se sabe tu campeón."
+        return state
+    notes = []
+    if match.is_mayhem:
+        notes.append("ARAM: Mayhem: los aumentos no tienen API oficial; la build no los considera.")
+    if match.phase in ("champ_select", "in_game") and not match.is_aram:
+        notes.append("Esta partida no parece ARAM: las sugerencias asumen reglas de ARAM.")
+    if match.phase == "champ_select":
+        notes.append("Los enemigos se conocen al cargar: por ahora es una build base según tu equipo.")
+    state["message"] = " ".join(notes)
+    state.update(
+        me=champ_out(static, match.me, True),
+        allies=[champ_out(static, p) for p in match.allies],
+        enemies=[champ_out(static, p) for p in match.enemies],
+        bench=[champ_out(static, Player(k)) for k in match.bench],
+        recommendation=recommend(static, match.me, match.allies, match.enemies, mode),
+    )
+    return state

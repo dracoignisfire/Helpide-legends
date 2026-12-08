@@ -1,0 +1,63 @@
+# CLAUDE.md — ARAM Counter Builder
+
+## Qué es
+App local (Docker) que lee una partida de ARAM / ARAM: Mayhem en vivo y recomienda la build para
+contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`tank`) o **Hacer daño**
+(`damage`). Se ve en http://localhost:8080 en otra pantalla o el celular. Nunca es overlay.
+
+## Reglas no negociables
+1. Solo lectura: GET a la LCU (credenciales del lockfile) y a la Live Client Data API (puerto 2999).
+   Nada de POST/PATCH al cliente, leer memoria, inyectar, capturar pantalla o paquetes (Vanguard + políticas de Riot).
+2. Solo información visible para el jugador (marcador, selección de campeón). Nada de cooldowns ni timers enemigos.
+3. Sin overlays ni ventanas sobre el juego. Sin apuestas. Uso personal.
+4. Aumentos de Mayhem: sin API oficial → solo entrada manual.
+5. El motor de reglas decide los ítems; el LLM (opcional) solo explica.
+
+## Arquitectura
+- backend/app/static_data.py — Data Dragon (+ Meraki opcional) → Champion/Item. Caché en /cache/<versión>.
+  Ítems = comprables en mapa 12, finales (sin mejora comprable) o botas. Stats/efectos se parsean del texto en_US.
+- backend/app/live/sources.py — DirectSource (LCU + 2999 vía host.docker.internal) | PushSource (puente) | DemoSource.
+  SOLO puede importar httpx + stdlib (lo reutiliza bridge/bridge.py).
+- backend/app/live/hub.py — bucle ~1 Hz: fuente → Match → estado JSON → WebSocket /ws. Resetea el modo al entrar a champ select.
+- backend/app/engine/match.py — Player/Match y parseo de LCU / Live Client. ARAM permite campeones repetidos
+  entre equipos: nunca indexar jugadores por campeón.
+- backend/app/engine/profiles.py — arquetipo del campeón, vector de amenaza, perfil de equipo (0..1 por dimensión).
+- backend/app/engine/scoring.py — puntuación de ítems, elegibilidad, armado greedy de builds.
+- backend/app/engine/recommender.py — sugerencia de modo, opciones A/B/otro modo, situacionales, JSON de estado.
+- backend/data/*.json — overrides editables (reiniciar backend tras editarlos).
+- frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
+- bridge/bridge.py — plan B nativo que envía snapshots a POST /api/ingest.
+
+## Estados
+waiting → champ_select (aliados + banca; enemigos desconocidos → build base) → loading → in_game → waiting.
+manual = equipos ingresados a mano (sin partida).
+
+## Motor
+score = w_off·ofensiva + w_def·defensa + counters + prior
+- ofensiva: Σ valor_oro(stat) × peso del arquetipo (OFFENSE_WEIGHTS).
+- defensa: vida + armadura·2·%AD_enemigo + RM·2·%AP_enemigo, dividida por (1 + 0.35·ítems defensivos ya elegidos).
+- counters: efectos (grievous, anti_shield, stasis, cleanse, anti_crit, …) × intensidad del perfil enemigo;
+  efecto repetido ×0.15; dos ítems de penetración % ×0.4.
+- prior: core_builds.json (fase 2: SQLite con Match-V5).
+- elegibilidad: ≥40 % del oro del ítem en stats que valora el arquetipo; ítems ≥75 % defensivos solo para primera línea.
+- 5 ítems greedy + botas; los ítems ya comprados se fijan primero; penetración % al final del orden.
+- MODE_WEIGHTS: damage {off 1, def .25, off_fx 1, def_fx .55}; tank {off .35, def 1, off_fx .7, def_fx 1}.
+
+## Comandos
+- docker compose up -d --build            (normal)
+- LIVE_SOURCE=demo en .env                (partida simulada)
+- docker compose run --rm backend pytest -q
+- docker compose logs -f backend
+- curl http://localhost:8000/api/debug/items   (auditar ítems tras cada parche)
+- cd frontend && npm install && npm run dev   (UI en :5173 con proxy a :8000)
+
+## Convenciones
+- Python 3.12 tipado, dataclasses; dependencias: fastapi, uvicorn, httpx, pydantic, pytest. No añadir otras sin motivo.
+- Textos de UI en español. Claves de campeón = id de Data Dragon (MonkeyKing, KogMaw, Velkoz…).
+- Overrides de ítems por nombre EXACTO en inglés; nunca hardcodear IDs de ítems (cambian entre temporadas).
+- Todo cambio en profiles/scoring lleva test con datos sintéticos (sin red).
+
+## Datos y límites
+- ARAM: cola 450 / gameMode ARAM / mapa 12. Mayhem: cola 2400 / gameMode KIWI.
+- Riot API (fase 2): dev key caduca cada 24 h; personal key 20 req/s y 100 req/2 min. La clave nunca va al frontend.
+- Meraki es comunitario y opcional: si falla, se sigue con Data Dragon y overrides.

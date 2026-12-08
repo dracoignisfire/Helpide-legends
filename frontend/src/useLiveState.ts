@@ -1,0 +1,39 @@
+import { useEffect, useRef, useState } from "react";
+import type { AppState } from "./types";
+
+export function useLiveState() {
+  const [state, setState] = useState<AppState | null>(null);
+  const [connected, setConnected] = useState(false);
+  const wsRef = useRef<WebSocket | null>(null);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: number | undefined;
+    const connect = () => {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${proto}://${location.host}/ws`);
+      wsRef.current = ws;
+      ws.onopen = () => setConnected(true);
+      ws.onmessage = (ev) => {
+        try { setState(JSON.parse(ev.data)); } catch { /* mensaje invalido */ }
+      };
+      ws.onclose = () => {
+        setConnected(false);
+        if (!stopped) timer = window.setTimeout(connect, 1500);
+      };
+      ws.onerror = () => ws.close();
+    };
+    connect();
+    return () => {
+      stopped = true;
+      if (timer) window.clearTimeout(timer);
+      wsRef.current?.close();
+    };
+  }, []);
+
+  const send = (msg: unknown) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  };
+  return { state, connected, send };
+}

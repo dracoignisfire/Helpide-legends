@@ -1,0 +1,303 @@
+"""Datos estáticos: Data Dragon (oficial) + Meraki (comunitario, opcional).
+
+Ítems: comprables en el Abismo de los Lamentos (mapa 12), finales o botas.
+Stats y efectos se extraen del texto en inglés; los nombres visibles salen de DISPLAY_LOCALE.
+Todo se cachea en CACHE_DIR/<versión>/.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+DDRAGON = "https://ddragon.leagueoflegends.com"
+MERAKI_CHAMPIONS = "https://cdn.merakianalytics.com/riot/lol/resources/latest/en-US/champions.json"
+HOWLING_ABYSS = "12"
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+LIVE_PREFIX = "game_character_displayname_"
+# Data Dragon publica copias de items para otros modos con id de 6 cifras (Arena 12xxxx/22xxxx,
+# throwback 77xxxx, bromas 99xxxx) y varias quedan marcadas como comprables en el mapa 12.
+# El roster base siempre usa ids de 4 cifras; esto no fija ids concretos, solo el rango.
+MODE_VARIANT_ID = 100000
+
+STAT_ALIASES: dict[str, str] = {
+    "attack damage": "ad", "ability power": "ap", "attack speed": "as",
+    "critical strike chance": "crit", "critical strike damage": "crit_dmg",
+    "health": "hp", "armor": "armor", "magic resist": "mr", "ability haste": "ah",
+    "lethality": "lethality", "armor penetration": "armor_pen", "magic penetration": "magic_pen",
+    "life steal": "lifesteal", "omnivamp": "omnivamp", "heal and shield power": "hsp",
+    "tenacity": "tenacity", "move speed": "ms", "movement speed": "ms", "mana": "mana",
+    "base health regen": "hp_regen", "base mana regen": "mana_regen",
+}
+_STATS_BLOCK = re.compile(r"<stats>(.*?)</stats>", re.S | re.I)
+_STAT_LINE = re.compile(r"<attention>\s*([\d.]+)\s*(%?)\s*</attention>\s*([^<]+)", re.I)
+_TAG = re.compile(r"<[^>]+>")
+
+_EFFECT_RX = {
+    # 16.23: varios items ya no dicen "Grievous Wounds" en el efecto, solo "applies 40% Wounds".
+    "grievous": r"grievous wounds|appl\w* \d+% wounds",
+    "anti_shield": r"shield reaver|reduc\w* (the )?(any |their |enemy )?(amount of |damage (dealt )?to )?shields?",
+    "stasis": r"\bstasis\b",
+    "spellshield": r"spell ?shield",
+    "revive": r"\brevives?\b|\bresurrect",
+    "lifeline": r"\blifeline\b",
+    # Solo limpiar control: "cleanse" a secas aparece en textos que limpian otras cosas (Death's Dance).
+    "cleanse": r"remov\w* all crowd control",
+    "anti_crit": r"(damage|less).{0,30}from critical strikes|critical strikes?.{0,30}less damage",
+    "anti_as": r"attack speed of (nearby )?enem|reduc\w* (the )?attack speed of",
+    "anti_aa": r"damage (taken )?from (basic )?attacks|when struck by an attack",
+    "max_hp_dmg": r"(max(imum)?|current) health (as )?(bonus )?(magic |physical |true )?damage"
+                  r"|% (of (the )?(target's )?)?max(imum)? health",
+    "armor_shred": r"(reduc|shred)\w* (the target's |their )?armor\b",
+    "mr_shred": r"(reduc|shred)\w* (the target's |their )?magic resist",
+    "magic_shield": r"magic (damage )?shield|shield that absorbs (only )?magic damage",
+}
+EFFECT_PATTERNS = {name: re.compile(rx) for name, rx in _EFFECT_RX.items()}
+ARAM_FIELDS = {"aramDamageDealt": "dmg_dealt", "aramDamageTaken": "dmg_taken",
+               "aramHealing": "healing", "aramShielding": "shielding"}
+
+
+def _norm(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+
+@dataclass
+class Champion:
+    key: str
+    num_id: int
+    name: str
+    name_en: str
+    tags: list[str]
+    info: dict[str, int]
+    image: str
+    roles: list[str] = field(default_factory=list)
+    adaptive: str = ""
+    attack_type: str = ""
+    ratings: dict[str, float] = field(default_factory=dict)
+    aram: dict[str, float] = field(default_factory=dict)  # multiplicadores distintos de 1.0
+
+
+@dataclass
+class Item:
+    id: int
+    name: str
+    name_en: str
+    gold: int
+    tags: list[str]
+    stats: dict[str, float]
+    effects: set[str]
+    is_boots: bool
+    image: str
+
+
+@dataclass
+class StaticData:
+    version: str
+    champions: dict[str, Champion]
+    items: dict[int, Item]
+    champ_overrides: dict[str, Any] = field(default_factory=dict)
+    core_builds: dict[str, list[str]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.by_num_id = {c.num_id: c for c in self.champions.values()}
+        self.champ_lists = {k: set(v) for k, v in self.champ_overrides.items() if isinstance(v, list)}
+        self._champ_by_name: dict[str, str] = {}
+        for c in self.champions.values():
+            for name in (c.key, c.name, c.name_en):
+                self._champ_by_name[_norm(name)] = c.key
+        self._item_by_name: dict[str, int] = {}
+        for it in self.items.values():
+            self._item_by_name.setdefault(_norm(it.name_en), it.id)
+            self._item_by_name.setdefault(_norm(it.name), it.id)
+
+    def champion_key(self, value: Any) -> str | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, int):
+            c = self.by_num_id.get(value)
+            return c.key if c else None
+        text = str(value)
+        if text.startswith(LIVE_PREFIX):
+            text = text[len(LIVE_PREFIX):]
+        if text in self.champions:
+            return text
+        return self._champ_by_name.get(_norm(text))
+
+    def item_id(self, name: str) -> int | None:
+        return self._item_by_name.get(_norm(name))
+
+
+def parse_stats(description: str) -> dict[str, float]:
+    block = _STATS_BLOCK.search(description or "")
+    if not block:
+        return {}
+    stats: dict[str, float] = {}
+    for value, pct, name in _STAT_LINE.findall(block.group(1)):
+        key = STAT_ALIASES.get(name.strip().lower())
+        if not key:
+            continue
+        if pct and key == "ms":
+            key = "ms_pct"
+        if pct and key == "magic_pen":
+            key = "magic_pen_pct"
+        stats[key] = stats.get(key, 0.0) + float(value)
+    return stats
+
+
+def detect_effects(description: str) -> set[str]:
+    text = " ".join(_TAG.sub(" ", description or "").lower().split())
+    return {name for name, rx in EFFECT_PATTERNS.items() if rx.search(text)}
+
+
+def _has_store_upgrade(item: dict, data: dict) -> bool:
+    for target in item.get("into") or []:
+        t = data.get(str(target))
+        if (t and (t.get("gold") or {}).get("purchasable") and t.get("inStore") is not False
+                and (t.get("maps") or {}).get(HOWLING_ABYSS)):
+            return True
+    return False
+
+
+def build_items(version: str, en: dict, loc: dict | None, overrides: dict) -> dict[int, Item]:
+    data_en = en.get("data") or {}
+    data_loc = (loc or {}).get("data") or {}
+    out: dict[int, Item] = {}
+    seen: set[str] = set()
+    for sid, it in sorted(data_en.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 10**9):
+        if not sid.isdigit() or not (it.get("maps") or {}).get(HOWLING_ABYSS):
+            continue
+        if int(sid) >= MODE_VARIANT_ID:
+            continue  # copia de otro modo (ver MODE_VARIANT_ID)
+        gold = it.get("gold") or {}
+        if not gold.get("purchasable") or it.get("inStore") is False:
+            continue
+        if it.get("requiredChampion") or it.get("requiredAlly"):
+            continue
+        tags = list(it.get("tags") or [])
+        if {"Consumable", "Trinket"} & set(tags):
+            continue
+        total = int(gold.get("total") or 0)
+        is_boots = "Boots" in tags
+        if is_boots and total < 900:
+            continue  # botas basicas
+        if not is_boots and (total < 2000 or _has_store_upgrade(it, data_en)):
+            continue  # componentes
+        name_en = it.get("name") or ""
+        if not name_en or name_en in seen:
+            continue  # duplicados de otros modos
+        seen.add(name_en)
+        desc = it.get("description") or ""
+        ov = overrides.get(name_en) or {}
+        stats = parse_stats(desc)
+        stats.update(ov.get("stats") or {})
+        effects = (detect_effects(desc) | set(ov.get("add") or [])) - set(ov.get("remove") or [])
+        out[int(sid)] = Item(
+            id=int(sid), name=(data_loc.get(sid) or it).get("name", name_en), name_en=name_en,
+            gold=total, tags=tags, stats=stats, effects=effects, is_boots=is_boots,
+            image=f"{DDRAGON}/cdn/{version}/img/item/{sid}.png",
+        )
+    return out
+
+
+def build_champions(version: str, en: dict, loc: dict | None, meraki: dict) -> dict[str, Champion]:
+    data_loc = (loc or {}).get("data") or {}
+    out: dict[str, Champion] = {}
+    for key, c in (en.get("data") or {}).items():
+        m = meraki.get(key) if isinstance(meraki, dict) else None
+        m = m if isinstance(m, dict) else {}
+        mstats = m.get("stats") or {}
+        aram: dict[str, float] = {}
+        for src, dst in ARAM_FIELDS.items():
+            flat = (mstats.get(src) or {}).get("flat")
+            if isinstance(flat, (int, float)) and flat > 0 and abs(flat - 1.0) > 1e-6:
+                aram[dst] = round(float(flat), 3)
+        out[key] = Champion(
+            key=key, num_id=int(c["key"]), name=(data_loc.get(key) or c).get("name", c["name"]),
+            name_en=c["name"], tags=list(c.get("tags") or []), info=dict(c.get("info") or {}),
+            image=f"{DDRAGON}/cdn/{version}/img/champion/{c['image']['full']}",
+            roles=list(m.get("roles") or []), adaptive=m.get("adaptiveType") or "",
+            attack_type=m.get("attackType") or "", ratings=dict(m.get("attributeRatings") or {}), aram=aram,
+        )
+    return out
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text("utf-8"))
+    return {k: v for k, v in data.items() if not k.startswith("_")}
+
+
+def _version_key(v: str) -> tuple[int, ...]:
+    return tuple(int(x) if x.isdigit() else 0 for x in v.split("."))
+
+
+async def _latest_version(client: httpx.AsyncClient, cache: Path) -> str:
+    try:
+        resp = await client.get(f"{DDRAGON}/api/versions.json")
+        resp.raise_for_status()
+        return str(resp.json()[0])
+    except (httpx.HTTPError, ValueError, IndexError, KeyError):
+        cached = sorted((p.name for p in cache.iterdir() if p.is_dir() and p.name[:1].isdigit()),
+                        key=_version_key, reverse=True)
+        if cached:
+            log.warning("Sin acceso a Data Dragon; uso la cache %s", cached[0])
+            return cached[0]
+        raise RuntimeError("Sin internet y sin cache: conectate una vez para descargar Data Dragon.") from None
+
+
+async def _cached_json(client: httpx.AsyncClient, path: Path, url: str, optional: bool = False) -> dict:
+    if path.exists():
+        return json.loads(path.read_text("utf-8"))
+    try:
+        resp = await client.get(url)
+        resp.raise_for_status()
+        data = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        if optional:
+            log.warning("No se pudo descargar %s (%s); sigo sin esos datos", url, exc)
+            return {}
+        raise
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
+    return data
+
+
+def _warn_unknown(static: StaticData, item_overrides: dict, items_en: dict) -> None:
+    names = {it.get("name") for it in (items_en.get("data") or {}).values()}
+    for name in item_overrides:
+        if name not in names:
+            log.warning("item_overrides.json: '%s' no existe en este parche", name)
+    for list_name, keys in static.champ_lists.items():
+        for key in sorted(keys - set(static.champions)):
+            log.warning("champion_overrides.json[%s]: '%s' no es una clave valida", list_name, key)
+
+
+async def load_static_data(cache_dir: str, locale: str, pinned_version: str = "") -> StaticData:
+    cache = Path(cache_dir)
+    cache.mkdir(parents=True, exist_ok=True)
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+        version = pinned_version or await _latest_version(client, cache)
+        vdir, base = cache / version, f"{DDRAGON}/cdn/{version}/data"
+        champs_en = await _cached_json(client, vdir / "champion_en_US.json", f"{base}/en_US/champion.json")
+        items_en = await _cached_json(client, vdir / "item_en_US.json", f"{base}/en_US/item.json")
+        champs_loc = await _cached_json(client, vdir / f"champion_{locale}.json", f"{base}/{locale}/champion.json", True)
+        items_loc = await _cached_json(client, vdir / f"item_{locale}.json", f"{base}/{locale}/item.json", True)
+        meraki = await _cached_json(client, vdir / "meraki_champions.json", MERAKI_CHAMPIONS, True)
+    item_ov = _read_json(DATA_DIR / "item_overrides.json")
+    static = StaticData(
+        version=version,
+        champions=build_champions(version, champs_en, champs_loc, meraki),
+        items=build_items(version, items_en, items_loc, item_ov),
+        champ_overrides=_read_json(DATA_DIR / "champion_overrides.json"),
+        core_builds=_read_json(DATA_DIR / "core_builds.json"),
+    )
+    _warn_unknown(static, item_ov, items_en)
+    return static
