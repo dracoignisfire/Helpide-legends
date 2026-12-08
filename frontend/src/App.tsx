@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useLiveState } from "./useLiveState";
 import type { AppState, Mode } from "./types";
 import {
@@ -12,12 +12,12 @@ const STATUS_LABEL: Record<AppState["status"], string> = {
 
 export default function App() {
   const { state, connected, send } = useLiveState();
-  const [explain, setExplain] = useState("");
+  // La explicacion se guarda junto a la build que explica: si la build cambia, deja de mostrarse.
+  const [explained, setExplained] = useState<{ key: string; text: string } | null>(null);
   const [explaining, setExplaining] = useState(false);
   const rec = state?.recommendation ?? null;
   const buildKey = rec ? `${rec.mode}:${rec.builds[0]?.items.map((i) => i.id).join(",")}` : "";
-
-  useEffect(() => { setExplain(""); }, [buildKey]);
+  const explain = explained?.key === buildKey ? explained.text : "";
 
   const chooseMode = (mode: Mode) => send({ type: "mode", mode });
 
@@ -25,10 +25,10 @@ export default function App() {
     setExplaining(true);
     try {
       const r = await fetch("/api/explain", { method: "POST" });
-      const data = await r.json();
-      setExplain(r.ok ? data.text : `⚠️ ${data.detail ?? "No disponible"}`);
+      const data = (await r.json()) as { text?: string; detail?: string };
+      setExplained({ key: buildKey, text: r.ok ? data.text ?? "" : `⚠️ ${data.detail ?? "No disponible"}` });
     } catch {
-      setExplain("⚠️ No se pudo contactar al backend");
+      setExplained({ key: buildKey, text: "⚠️ No se pudo contactar al backend" });
     } finally {
       setExplaining(false);
     }
@@ -103,7 +103,7 @@ export default function App() {
               </div>
             )}
             <div className="card">
-              <button onClick={askExplain} disabled={explaining}>
+              <button onClick={() => void askExplain()} disabled={explaining}>
                 {explaining ? "Pensando…" : "Explicar con IA local (opcional)"}
               </button>
               {explain && <p className="explain">{explain}</p>}

@@ -54,12 +54,16 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - docker compose logs -f backend
 - curl http://localhost:8000/api/debug/items   (auditar ítems tras cada parche)
 - cd frontend && npm install && npm run dev   (UI en :5173 con proxy a :8000)
+- ruff check . && (cd backend && mypy)        (lint y tipos; necesita backend/requirements-dev.txt)
+- cd frontend && npm run lint                 (ESLint con tipos)
 
 ## Convenciones
 - Python 3.12 tipado, dataclasses; dependencias: fastapi, uvicorn, httpx, pydantic, pytest. No añadir otras sin motivo.
 - Textos de UI en español. Claves de campeón = id de Data Dragon (MonkeyKing, KogMaw, Velkoz…).
 - Overrides de ítems por nombre EXACTO en inglés; nunca hardcodear IDs de ítems (cambian entre temporadas).
 - Todo cambio en profiles/scoring lleva test con datos sintéticos (sin red).
+- Ruff (ruff.toml en la raíz, cubre backend/ y bridge/) y mypy (backend/pyproject.toml) deben pasar;
+  ESLint del frontend usa reglas con tipos, así que `response.json()` hay que tiparlo a mano.
 
 ## Datos y límites
 - ARAM: cola 450 / gameMode ARAM / mapa 12. Mayhem: cola 2400 / gameMode KIWI.

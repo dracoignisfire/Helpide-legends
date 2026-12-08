@@ -33,7 +33,7 @@ class Hub:
                 await self.update(match_from_raw(raw, self.static))
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("Error leyendo la partida")
             await asyncio.sleep(self.interval)
 

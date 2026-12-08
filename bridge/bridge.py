@@ -7,15 +7,15 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import os
+import contextlib
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-import httpx  # noqa: E402
+import httpx
 
-from app.live.sources import DirectSource  # noqa: E402  (solo depende de httpx)
+from app.live.sources import DirectSource  # solo depende de httpx
 
 DEFAULT_LOCKFILES = [
     r"C:\Riot Games\League of Legends\lockfile",
@@ -29,7 +29,8 @@ async def main() -> None:
     parser.add_argument("--lockfile", default=None, help="Ruta al lockfile si LoL está en otra carpeta")
     parser.add_argument("--interval", type=float, default=1.0)
     args = parser.parse_args()
-    lockfile = args.lockfile or next((p for p in DEFAULT_LOCKFILES if os.path.exists(p)), DEFAULT_LOCKFILES[0])
+    lockfile = args.lockfile or next((p for p in DEFAULT_LOCKFILES if Path(p).exists()),
+                                     DEFAULT_LOCKFILES[0])
     source = DirectSource(host="127.0.0.1", lockfile_path=lockfile)
     print(f"Puente activo -> {args.backend} (lockfile: {lockfile}). Ctrl+C para salir.")
     async with httpx.AsyncClient(timeout=3) as client:
@@ -46,7 +47,5 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(main())
-    except KeyboardInterrupt:
-        pass

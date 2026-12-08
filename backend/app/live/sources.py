@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import time
 from dataclasses import asdict, dataclass, fields
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -23,14 +24,14 @@ class RawSnapshot:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "RawSnapshot":
+    def from_dict(cls, data: dict[str, Any]) -> RawSnapshot:
         return cls(**{f.name: data.get(f.name) for f in fields(cls)})
 
 
 def read_lockfile(path: str) -> tuple[int, str] | None:
     """Formato: LeagueClient:<pid>:<puerto>:<contrasena>:https"""
     try:
-        with open(path, encoding="utf-8") as fh:
+        with Path(path).open(encoding="utf-8") as fh:
             parts = fh.read().strip().split(":")
         return int(parts[2]), parts[3]
     except (OSError, IndexError, ValueError):

@@ -14,8 +14,9 @@ export function useLiveState() {
       const ws = new WebSocket(`${proto}://${location.host}/ws`);
       wsRef.current = ws;
       ws.onopen = () => setConnected(true);
-      ws.onmessage = (ev) => {
-        try { setState(JSON.parse(ev.data)); } catch { /* mensaje invalido */ }
+      ws.onmessage = (ev: MessageEvent<unknown>) => {
+        if (typeof ev.data !== "string") return;
+        try { setState(JSON.parse(ev.data) as AppState); } catch { /* mensaje invalido */ }
       };
       ws.onclose = () => {
         setConnected(false);

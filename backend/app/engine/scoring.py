@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 from ..static_data import Champion, Item, StaticData
 from .profiles import ARCHETYPE_LABELS, FRONTLINE, GOLD_VALUE, OFFENSE_WEIGHTS, TeamProfile, stat_gold

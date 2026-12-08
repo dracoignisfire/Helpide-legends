@@ -153,7 +153,10 @@ export function AugmentPanel({ ranked }: { ranked: AugmentPick[] }) {
   const [open, setOpen] = useState<number | null>(null);
 
   useEffect(() => {
-    fetch("/api/augments").then((r) => r.json()).then(setMeta).catch(() => setMeta(null));
+    fetch("/api/augments")
+      .then((r) => r.json() as Promise<AugmentsMeta>)
+      .then(setMeta)
+      .catch(() => setMeta(null));
   }, []);
 
   const known = useMemo(() => new Map((meta?.catalog ?? []).map((c) => [c.name, c.tags])), [meta]);
@@ -204,9 +207,9 @@ export function AugmentPanel({ ranked }: { ranked: AugmentPick[] }) {
         </div>
       ))}
       <div className="row">
-        <button onClick={send} disabled={!rows.some((r) => r.name.trim())}>Rankear</button>
+        <button onClick={() => void send()} disabled={!rows.some((r) => r.name.trim())}>Rankear</button>
         {ranked.length > 0 && (
-          <button onClick={() => fetch("/api/augments", { method: "DELETE" })}>Limpiar</button>
+          <button onClick={() => void fetch("/api/augments", { method: "DELETE" })}>Limpiar</button>
         )}
       </div>
       {ranked.length > 0 && (
@@ -234,7 +237,9 @@ export function ManualPanel({ active }: { active: boolean }) {
 
   useEffect(() => {
     if (open && !champs.length) {
-      fetch("/api/champions").then((r) => r.json()).then(setChamps)
+      fetch("/api/champions")
+        .then((r) => r.json() as Promise<{ key: string; name: string }[]>)
+        .then(setChamps)
         .catch(() => setError("No se pudo cargar la lista de campeones"));
     }
   }, [open, champs.length]);
@@ -253,7 +258,10 @@ export function ManualPanel({ active }: { active: boolean }) {
     const r = await fetch("/api/manual", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
-    if (!r.ok) setError((await r.json()).detail ?? "Error");
+    if (!r.ok) {
+      const data = (await r.json()) as { detail?: string };
+      setError(data.detail ?? "Error");
+    }
   }
 
   const champInput = (value: string, onChange: (v: string) => void, placeholder: string) => (
@@ -292,9 +300,11 @@ export function ManualPanel({ active }: { active: boolean }) {
               <input type="checkbox" checked={mayhem} onChange={(e) => setMayhem(e.target.checked)} />
               ARAM: Mayhem
             </label>
-            <button onClick={submit} disabled={!me}>Calcular</button>
+            <button onClick={() => void submit()} disabled={!me}>Calcular</button>
             {active && (
-              <button onClick={() => fetch("/api/manual", { method: "DELETE" })}>Salir del modo manual</button>
+              <button onClick={() => void fetch("/api/manual", { method: "DELETE" })}>
+                Salir del modo manual
+              </button>
             )}
           </div>
           {error && <p className="error">{error}</p>}

@@ -8,6 +8,7 @@ data/mayhem_augments.json se reusan sus etiquetas y no hay que marcarlas otra ve
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from ..static_data import StaticData
 from .profiles import OFFENSE_WEIGHTS, TeamProfile
@@ -114,7 +115,7 @@ def rank(offered: list[Offered], static: StaticData, archetype: str, mode: str,
          enemy: TeamProfile) -> list[dict]:
     """Ordena los aumentos ofrecidos; el primero es el recomendado."""
     m = MODE_WEIGHTS[mode if mode in MODE_WEIGHTS else "damage"]
-    rows = []
+    scored: list[tuple[float, dict[str, Any]]] = []
     for o in resolve(offered, load_catalog(static)):
         parts = ([(v * m["off"], w) for v, w in _offense(o.tags, archetype)]
                  + [(v * m["def"], w) for v, w in _defense(o.tags, enemy)]
@@ -124,11 +125,11 @@ def rank(offered: list[Offered], static: StaticData, archetype: str, mode: str,
         reasons = [w for v, w in parts if v > 0.05][:3]
         if not o.tags:
             reasons = ["Sin etiquetas: marca qué hace para poder compararlo."]
-        rows.append({"name": o.name, "tags": list(o.tags), "score": score, "reasons": reasons})
-    rows.sort(key=lambda r: -r["score"])
-    for i, r in enumerate(rows):
-        r["pick"] = i == 0 and r["score"] > 0
-    return rows
+        scored.append((score, {"name": o.name, "tags": list(o.tags), "score": score, "reasons": reasons}))
+    scored.sort(key=lambda s: -s[0])
+    for i, (score, row) in enumerate(scored):
+        row["pick"] = i == 0 and score > 0
+    return [row for _, row in scored]
 
 
 def tag_vocabulary() -> list[dict[str, str]]:

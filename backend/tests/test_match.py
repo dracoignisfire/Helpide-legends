@@ -18,5 +18,6 @@ def test_champ_select_parses(static):
         "benchChampions": [{"championId": 1}],
     })
     m = match_from_raw(raw, static)
-    assert m.phase == "champ_select" and m.me.key == "Sett"
+    assert m.phase == "champ_select"
+    assert m.me is not None and m.me.key == "Sett"
     assert [p.key for p in m.allies] == ["Lux"] and m.bench == ["Jinx"]

@@ -7,10 +7,8 @@ from ..static_data import StaticData
 from . import augments as augments_engine
 from .champselect import rank_bench
 from .match import Match, Player
-from .profiles import (ARCHETYPE_LABELS, FRONTLINE, SQUISHY, TeamProfile, archetype_of, physical_share,
-                       team_profile)
-from .scoring import (MODE_LABELS, Context, Pick, assemble, best_boots, candidates, situational,
-                      weights_for)
+from .profiles import ARCHETYPE_LABELS, FRONTLINE, SQUISHY, TeamProfile, archetype_of, physical_share, team_profile
+from .scoring import MODE_LABELS, Context, Pick, assemble, best_boots, candidates, situational, weights_for
 
 _PROFILE_LABELS = {
     "healing": "Mucha curación", "shields": "Muchos escudos", "cc": "Mucho control",

@@ -289,7 +289,8 @@ async def load_static_data(cache_dir: str, locale: str, pinned_version: str = ""
         vdir, base = cache / version, f"{DDRAGON}/cdn/{version}/data"
         champs_en = await _cached_json(client, vdir / "champion_en_US.json", f"{base}/en_US/champion.json")
         items_en = await _cached_json(client, vdir / "item_en_US.json", f"{base}/en_US/item.json")
-        champs_loc = await _cached_json(client, vdir / f"champion_{locale}.json", f"{base}/{locale}/champion.json", True)
+        champs_loc = await _cached_json(client, vdir / f"champion_{locale}.json",
+                                        f"{base}/{locale}/champion.json", True)
         items_loc = await _cached_json(client, vdir / f"item_{locale}.json", f"{base}/{locale}/item.json", True)
         meraki = await _cached_json(client, vdir / "meraki_champions.json", MERAKI_CHAMPIONS, True)
     item_ov = _read_json(DATA_DIR / "item_overrides.json")

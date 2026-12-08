@@ -153,7 +153,7 @@ async def explain() -> dict[str, str]:
         raise HTTPException(400, "Todavía no hay build que explicar")
     try:
         return {"text": await llm.explain(hub().state)}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise HTTPException(502, f"Ollama no respondió: {exc}") from exc
 
 

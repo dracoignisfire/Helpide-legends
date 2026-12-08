@@ -31,5 +31,15 @@ Te dice qué build armar en ARAM según si quieres **aguantar** o **hacer daño*
 2. `docker compose --profile llm up -d`
 3. `docker compose exec ollama ollama pull llama3.1:8b`
 
-## Tests
-`docker compose run --rm backend pytest -q`
+## Tests y calidad
+```bash
+docker compose run --rm backend pytest -q     # tests
+pip install -r backend/requirements-dev.txt   # solo la primera vez
+ruff check . && (cd backend && mypy)          # lint y tipos del backend + el puente
+cd frontend && npm run lint                   # ESLint
+```
+GitHub Actions corre las tres cosas más `docker compose build` en cada push.
+
+## Backtesting
+`docs/backtest.md` explica cómo medir si la build recomendada gana más, y por qué ese número
+no se puede leer como "la app te hace ganar". Necesita la fase 2 con datos.

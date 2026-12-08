@@ -1,0 +1,15 @@
+line-length = 120
+target-version = "py312"
+src = ["backend"]
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "ARG", "PTH", "RET", "BLE"]
+ignore = [
+  "RUF001",  # los textos de la UI van en espanol, con acentos y signos
+  "RUF002",
+  "RUF003",
+  "B008",    # Depends()/Field() en firmas de FastAPI
+]
+
+[lint.per-file-ignores]
+"backend/tests/*" = ["ARG001"]  # las fixtures de pytest se inyectan por nombre
