@@ -15,8 +15,15 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-# (peticiones, segundos) — los de una personal key del Developer Portal
-PERSONAL_LIMITS: tuple[tuple[int, float], ...] = ((20, 1.0), (100, 120.0))
+# Limites publicados para una clave de desarrollo o personal: 20 peticiones/s y 100 cada 2 min.
+# Se piden con un margen porque Riot cuenta en ventanas FIJAS y aqui la ventana es deslizante:
+# una rafaga a caballo entre dos ventanas de Riot cabe aqui y alla devuelve 429. El backoff lo
+# resuelve, pero acumular 429 es justo lo que Riot vigila para marcar una clave.
+RATE_MARGIN = 0.9
+PUBLISHED_LIMITS: tuple[tuple[int, float], ...] = ((20, 1.0), (100, 120.0))
+PERSONAL_LIMITS: tuple[tuple[int, float], ...] = tuple(
+    (max(1, int(count * RATE_MARGIN)), window) for count, window in PUBLISHED_LIMITS
+)
 MAX_RETRIES = 5
 DEFAULT_RETRY_AFTER = 10.0
 
@@ -117,9 +124,14 @@ class RiotClient:
         data = await self.get(f"/riot/account/v1/accounts/by-riot-id/{name}/{tag}")
         return data.get("puuid") if isinstance(data, dict) else None
 
-    async def match_ids(self, puuid: str, queue: int, count: int = 100, start: int = 0) -> list[str]:
-        data = await self.get(f"/lol/match/v5/matches/by-puuid/{puuid}/ids",
-                              {"queue": queue, "start": start, "count": count})
+    async def match_ids(self, puuid: str, queue: int, count: int = 100, start: int = 0,
+                        start_time: int | None = None) -> list[str]:
+        """start_time: epoch en segundos. Sin esto el historial llega meses atras y se gastan
+        peticiones en parches viejos, que los priors (indexados por parche) nunca consultan."""
+        params: dict[str, Any] = {"queue": queue, "start": start, "count": count}
+        if start_time:
+            params["startTime"] = start_time
+        data = await self.get(f"/lol/match/v5/matches/by-puuid/{puuid}/ids", params)
         return [str(m) for m in data] if isinstance(data, list) else []
 
     async def match(self, match_id: str) -> dict | None:

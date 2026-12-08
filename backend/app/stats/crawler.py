@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import logging
 import sqlite3
+import time
 
 from ..config import settings
 from ..static_data import load_static_data
@@ -25,8 +26,9 @@ log = logging.getLogger(__name__)
 
 
 async def crawl(conn: sqlite3.Connection, client: RiotClient, riot_id: str, max_matches: int,
-                ids_per_player: int = 50) -> int:
-    """Devuelve cuántas partidas nuevas se guardaron."""
+                ids_per_player: int = 50, since_days: int = 21) -> int:
+    """Devuelve cuántas partidas nuevas se guardaron. since_days=0 trae todo el historial."""
+    since = int(time.time()) - since_days * 86400 if since_days > 0 else None
     if not next_puuids(conn):
         seed = await client.puuid_by_riot_id(riot_id)
         if not seed:
@@ -44,7 +46,7 @@ async def crawl(conn: sqlite3.Connection, client: RiotClient, riot_id: str, max_
         puuid = pending[0]
         ids: list[str] = []
         for queue in ARAM_QUEUES:
-            ids += await client.match_ids(puuid, queue, count=ids_per_player)
+            ids += await client.match_ids(puuid, queue, count=ids_per_player, start_time=since)
         mark_done(conn, puuid)
         ya_estan = known_matches(conn, ids)
         nuevos = [i for i in dict.fromkeys(ids) if i not in ya_estan]
@@ -69,14 +71,20 @@ async def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--loop", action="store_true", help="seguir indefinidamente")
     parser.add_argument("--sleep", type=float, default=300.0, help="segundos entre vueltas con --loop")
     parser.add_argument("--aggregate-only", action="store_true", help="solo recalcular priors")
+    parser.add_argument("--since-days", type=int, default=21,
+                        help="solo partidas de los ultimos N dias (0 = todo el historial). Los priors "
+                             "se indexan por parche, asi que traer partidas viejas gasta peticiones "
+                             "en datos que nunca se consultan")
     args = parser.parse_args(argv)
 
-    if not settings.riot_api_key:
-        log.error("Falta RIOT_API_KEY: la fase 2 no arranca sin clave (la fase 1 funciona sin ella)")
-        return 2
-    if not settings.riot_id and not args.aggregate_only:
-        log.error("Falta RIOT_ID (Nombre#TAG) para la semilla")
-        return 2
+    # --aggregate-only solo lee la base local: no necesita clave ni cuenta.
+    if not args.aggregate_only:
+        if not settings.riot_api_key:
+            log.error("Falta RIOT_API_KEY: la fase 2 no arranca sin clave (la fase 1 funciona sin ella)")
+            return 2
+        if not settings.riot_id:
+            log.error("Falta RIOT_ID (Nombre#TAG) para la semilla")
+            return 2
 
     conn = connect(settings.stats_db_path)
     static = await load_static_data(settings.cache_dir, settings.locale, settings.ddragon_version)
@@ -87,7 +95,8 @@ async def main(argv: list[str] | None = None) -> int:
         client = RiotClient(settings.riot_api_key, settings.riot_region)
         try:
             while True:
-                saved = await crawl(conn, client, settings.riot_id, args.max_matches)
+                saved = await crawl(conn, client, settings.riot_id, args.max_matches,
+                                    since_days=args.since_days)
                 log.info("Vuelta terminada: %d nuevas, base en %s", saved, counts(conn))
                 if saved:
                     aggregate(conn, static)

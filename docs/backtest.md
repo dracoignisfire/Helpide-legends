@@ -46,7 +46,7 @@ para tener partidas en `/cache/stats.sqlite`):
 
 ```bash
 docker compose --profile stats up -d crawler      # junta partidas (se puede dejar corriendo)
-docker compose run --rm backend python -m app.stats.backtest --per-champion
+docker compose run --rm --no-deps crawler python -m app.stats.backtest --per-champion
 ```
 
 Imprime la tabla en Markdown por stdout: pégala en la sección **Resultados** de este archivo.

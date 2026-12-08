@@ -3,6 +3,7 @@ name: aram-counter
 services:
   backend:
     build: ./backend
+    image: aram-counter-backend
     environment:
       LIVE_SOURCE: ${LIVE_SOURCE:-direct}
       LIVE_HOST: ${LIVE_HOST:-host.docker.internal}
@@ -38,7 +39,10 @@ services:
 
   # Fase 2: solo arranca con `--profile stats` y necesita RIOT_API_KEY + RIOT_ID.
   crawler:
+    # Misma imagen que el backend: si fueran dos tags distintos, `docker compose build backend`
+    # dejaria el crawler corriendo codigo viejo.
     build: ./backend
+    image: aram-counter-backend
     profiles: ["stats"]
     command: ["python", "-m", "app.stats.crawler", "--loop"]
     environment:

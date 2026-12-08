@@ -38,6 +38,10 @@ aprende de partidas reales (qué compra la gente con tu campeón y con qué winr
    permite 20 peticiones/s y 100 cada 2 min, así que juntar muestra toma horas).
 3. `docker compose logs -f crawler` para ver cuántas partidas lleva.
 
+Por defecto solo trae partidas de los últimos 21 días (`--since-days`): los priors se
+indexan por parche, así que traer historial viejo gasta peticiones en datos que nunca se
+consultan.
+
 Cuando haya datos, la UI pasa de mostrar *📐 reglas* a *📊 partidas reales* y las razones de los
 ítems cambian a cosas como "Gana 54 % contra equipos con mucha curación". Con menos de 200
 partidas del campeón los ítems siguen saliendo de las reglas y solo se les ajusta el peso.

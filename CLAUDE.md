@@ -66,8 +66,10 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - LIVE_SOURCE=demo en .env                (partida simulada)
 - docker compose run --rm backend pytest -q
 - docker compose --profile stats up -d crawler  (fase 2; necesita RIOT_API_KEY y RIOT_ID)
-- docker compose run --rm backend python -m app.stats.crawler --aggregate-only   (recalcular priors)
-- docker compose run --rm backend python -m app.stats.backtest --per-champion
+- docker compose run --rm --no-deps crawler python -m app.stats.crawler --aggregate-only
+- docker compose run --rm --no-deps crawler python -m app.stats.crawler --max-matches 50
+- docker compose run --rm --no-deps crawler python -m app.stats.backtest --per-champion
+  (los comandos de stats van en el servicio `crawler`: el backend no recibe la clave a propósito)
 - docker compose logs -f backend
 - curl http://localhost:8000/api/debug/items   (auditar ítems tras cada parche)
 - cd frontend && npm install && npm run dev   (UI en :5173 con proxy a :8000)

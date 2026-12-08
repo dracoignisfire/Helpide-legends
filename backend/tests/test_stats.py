@@ -193,3 +193,31 @@ def test_riot_id_mal_escrito_avisa():
     client = RiotClient("clave", "americas", limiter=RateLimiter(((20, 0.01),)))
     with pytest.raises(ValueError, match="Nombre#TAG"):
         asyncio.run(client.puuid_by_riot_id("SinTag"))
+
+
+def test_match_ids_acota_por_fecha():
+    """Sin startTime el historial llega meses atrás y se gastan peticiones en parches viejos."""
+    vistos = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        vistos.append(dict(request.url.params))
+        return httpx.Response(200, json=["LA1_1"])
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = RiotClient("clave", "americas", limiter=RateLimiter(((20, 0.01),)), client=http)
+            await client.match_ids("p1", 450, start_time=1_700_000_000)
+            await client.match_ids("p1", 2400)
+
+    asyncio.run(run())
+    assert vistos[0]["startTime"] == "1700000000" and vistos[0]["queue"] == "450"
+    assert "startTime" not in vistos[1]  # sin fecha no se manda el parámetro
+
+
+def test_los_limites_van_con_margen():
+    """Riot cuenta en ventanas fijas; pedir justo al límite produce 429 evitables."""
+    from app.stats.riot import PERSONAL_LIMITS, PUBLISHED_LIMITS
+
+    assert [w for _, w in PERSONAL_LIMITS] == [w for _, w in PUBLISHED_LIMITS]  # mismas ventanas
+    for (usado, _), (publicado, _) in zip(PERSONAL_LIMITS, PUBLISHED_LIMITS, strict=True):
+        assert 0 < usado < publicado, f"{usado} debería estar por debajo de {publicado}"
