@@ -15,7 +15,11 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
 
 ## Arquitectura
 - backend/app/static_data.py — Data Dragon (+ Meraki opcional) → Champion/Item. Caché en /cache/<versión>.
-  Ítems = comprables en mapa 12, finales (sin mejora comprable) o botas. Stats/efectos se parsean del texto en_US.
+  `items` = pool del motor: comprables en mapa 12, finales (sin mejora comprable) o botas.
+  `refs` = TODO lo comprable del mapa 12 (componentes y copias de otros modos incluidas), solo para
+  mostrar. `is_final` se decide con los datos del ítem, nunca por estar en `items`: si no, un ítem
+  que el motor excluye pero el jugador tiene equipado se pintaría como componente.
+  Stats/efectos se parsean del texto en_US.
 - backend/app/live/sources.py — DirectSource (LCU + 2999 vía host.docker.internal) | PushSource (puente) | DemoSource.
   SOLO puede importar httpx + stdlib (lo reutiliza bridge/bridge.py).
   La LCU exige `Host: 127.0.0.1:<puerto>`: con cualquier otro valor responde 403 aunque las

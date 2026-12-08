@@ -1,6 +1,6 @@
 import pytest
 
-from app.static_data import Champion, Item, StaticData
+from app.static_data import Champion, Item, ItemRef, StaticData
 
 
 def _champ(key, num, tags, attack, magic, roles=(), adaptive=""):
@@ -9,9 +9,29 @@ def _champ(key, num, tags, attack, magic, roles=(), adaptive=""):
                     roles=list(roles), adaptive=adaptive)
 
 
-def _item(iid, name, stats, effects=(), boots=False, gold=3000):
+def _item(iid, name, stats, effects=(), boots=False, gold=3000, components=()):
     return Item(id=iid, name=name, name_en=name, gold=gold, tags=[], stats=stats,
-                effects=set(effects), is_boots=boots, image="")
+                effects=set(effects), is_boots=boots, image="", components=tuple(components))
+
+
+# Componentes y consumibles: no son candidatos para el motor, pero sí hay que poder mostrarlos.
+COMPONENTS = [
+    ItemRef(id=1001, name="Botas", gold=300, image=""),
+    ItemRef(id=1028, name="Cristal de Rubí", gold=400, image=""),
+    ItemRef(id=1036, name="Espada Larga", gold=350, image=""),
+    ItemRef(id=1037, name="Pico", gold=875, image=""),
+    ItemRef(id=2003, name="Poción de Vida", gold=50, image="", is_consumable=True),
+]
+
+
+def _refs(items):
+    refs = {
+        i.id: ItemRef(id=i.id, name=i.name, gold=i.gold, image=i.image,
+                      components=i.components, is_final=True)
+        for i in items
+    }
+    refs.update({c.id: c for c in COMPONENTS})
+    return refs
 
 
 @pytest.fixture
@@ -29,11 +49,11 @@ def static() -> StaticData:
         _champ("Sett", 10, ["Fighter", "Tank"], 8, 2, ["JUGGERNAUT"], "PHYSICAL_DAMAGE"),
     ]
     items = [
-        _item(1, "Kraken Slayer", {"ad": 45, "as": 40, "ms_pct": 4}),
-        _item(2, "Infinity Edge", {"ad": 65, "crit": 25}),
+        _item(1, "Kraken Slayer", {"ad": 45, "as": 40, "ms_pct": 4}, components=(1036, 1037)),
+        _item(2, "Infinity Edge", {"ad": 65, "crit": 25}, components=(1037, 1038)),
         _item(3, "Mortal Reminder", {"ad": 35, "armor_pen": 35, "crit": 25}, ["grievous"]),
         _item(4, "Guardian Angel", {"ad": 55, "armor": 45}, ["revive"]),
-        _item(5, "Randuin's Omen", {"hp": 350, "armor": 75}, ["anti_crit"]),
+        _item(5, "Randuin's Omen", {"hp": 350, "armor": 75}, ["anti_crit"], components=(1028,)),
         _item(6, "Thornmail", {"hp": 150, "armor": 75}, ["grievous", "anti_aa"]),
         _item(7, "Force of Nature", {"hp": 400, "mr": 55}),
         _item(8, "Luden's Companion", {"ap": 100, "ah": 10, "mana": 600}),
@@ -47,5 +67,5 @@ def static() -> StaticData:
         _item(22, "Mercury's Treads", {"mr": 25, "tenacity": 30, "ms": 45}, boots=True, gold=1100),
     ]
     return StaticData(version="test", champions={c.key: c for c in champs},
-                      items={i.id: i for i in items},
+                      items={i.id: i for i in items}, refs=_refs(items),
                       champ_overrides={"heavy_healing": ["Soraka", "Aatrox"], "heavy_shields": []})

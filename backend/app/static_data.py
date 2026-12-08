@@ -95,6 +95,24 @@ class Item:
     effects: set[str]
     is_boots: bool
     image: str
+    components: tuple[int, ...] = ()  # el "from" de Data Dragon: la receta directa
+
+
+@dataclass(frozen=True)
+class ItemRef:
+    """Cualquier item comprable del mapa 12, componentes incluidos.
+
+    static.items solo tiene los finales (es lo que el motor recomienda), pero para MOSTRAR
+    lo que un jugador lleva encima hace falta poder nombrar tambien los componentes.
+    """
+
+    id: int
+    name: str
+    gold: int
+    image: str
+    components: tuple[int, ...] = ()
+    is_final: bool = False
+    is_consumable: bool = False
 
 
 @dataclass
@@ -105,6 +123,7 @@ class StaticData:
     champ_overrides: dict[str, Any] = field(default_factory=dict)
     core_builds: dict[str, list[str]] = field(default_factory=dict)
     mayhem_augments: dict[str, Any] = field(default_factory=dict)
+    refs: dict[int, ItemRef] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.by_num_id = {c.num_id: c for c in self.champions.values()}
@@ -203,6 +222,37 @@ def build_items(version: str, en: dict, loc: dict | None, overrides: dict) -> di
             id=int(sid), name=(data_loc.get(sid) or it).get("name", name_en), name_en=name_en,
             gold=total, tags=tags, stats=stats, effects=effects, is_boots=is_boots,
             image=f"{DDRAGON}/cdn/{version}/img/item/{sid}.png",
+            components=tuple(int(c) for c in (it.get("from") or []) if str(c).isdigit()),
+        )
+    return out
+
+
+def build_refs(version: str, en: dict, loc: dict | None) -> dict[int, ItemRef]:
+    """Registro de TODO lo comprable en el mapa 12, sin filtrar componentes ni copias de otros modos.
+
+    Se usa solo para mostrar. `is_final` se decide con los datos del propio item (no tiene mejora
+    comprable), NO por estar en el pool del motor: si no, un item que el motor excluye pero el
+    jugador tiene equipado se pintaria como si fuera un componente.
+    """
+    data_en = en.get("data") or {}
+    data_loc = (loc or {}).get("data") or {}
+    out: dict[int, ItemRef] = {}
+    for sid, it in data_en.items():
+        if not sid.isdigit() or not (it.get("maps") or {}).get(HOWLING_ABYSS):
+            continue
+        gold = it.get("gold") or {}
+        if not gold.get("purchasable"):
+            continue
+        iid = int(sid)
+        tags = set(it.get("tags") or [])
+        consumable = bool({"Consumable", "Trinket"} & tags)
+        out[iid] = ItemRef(
+            id=iid, name=(data_loc.get(sid) or it).get("name", it.get("name") or str(iid)),
+            gold=int(gold.get("total") or 0),
+            image=f"{DDRAGON}/cdn/{version}/img/item/{sid}.png",
+            components=tuple(int(c) for c in (it.get("from") or []) if str(c).isdigit()),
+            is_final=not consumable and not _has_store_upgrade(it, data_en),
+            is_consumable=consumable,
         )
     return out
 
@@ -294,10 +344,12 @@ async def load_static_data(cache_dir: str, locale: str, pinned_version: str = ""
         items_loc = await _cached_json(client, vdir / f"item_{locale}.json", f"{base}/{locale}/item.json", True)
         meraki = await _cached_json(client, vdir / "meraki_champions.json", MERAKI_CHAMPIONS, True)
     item_ov = _read_json(DATA_DIR / "item_overrides.json")
+    items = build_items(version, items_en, items_loc, item_ov)
     static = StaticData(
         version=version,
         champions=build_champions(version, champs_en, champs_loc, meraki),
-        items=build_items(version, items_en, items_loc, item_ov),
+        items=items,
+        refs=build_refs(version, items_en, items_loc),
         champ_overrides=_read_json(DATA_DIR / "champion_overrides.json"),
         core_builds=_read_json(DATA_DIR / "core_builds.json"),
         mayhem_augments=_read_json(DATA_DIR / "mayhem_augments.json"),

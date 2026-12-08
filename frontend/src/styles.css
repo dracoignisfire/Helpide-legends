@@ -72,3 +72,8 @@ button.link { background: none; border: none; color: var(--muted); padding: 0; }
 .augments li { margin-bottom: 6px; }
 .augments li.pick strong { color: var(--accent); }
 code { background: #0f1520; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
+.item.part { opacity: 0.72; border-style: dashed; }
+.recipe { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; font-size: 11px; }
+.recipe-label { color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-size: 10px; }
+.part-chip { display: inline-flex; align-items: center; gap: 4px; background: #0f1520; border: 1px solid var(--line); border-radius: 999px; padding: 2px 7px 2px 3px; }
+.mini-items { max-width: 170px; }

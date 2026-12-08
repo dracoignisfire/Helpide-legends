@@ -45,16 +45,54 @@ def priors_for(static: StaticData, key: str) -> dict[int, float]:
     return {iid: 1.0 for name in static.core_builds.get(key, []) if (iid := static.item_id(name)) is not None}
 
 
-def pick_out(p: Pick | None) -> dict | None:
+def ref_out(static: StaticData, item_id: int) -> dict | None:
+    """Un id de item -> lo minimo para pintarlo. Resuelve tambien componentes."""
+    ref = static.refs.get(item_id)
+    if ref is None:
+        return None
+    return {"id": ref.id, "name": ref.name, "image": ref.image, "gold": ref.gold,
+            "isComponent": not ref.is_final}
+
+
+def recipe_out(static: StaticData, item_id: int) -> list[dict]:
+    """La receta directa (el `from` de Data Dragon), ordenada de mas caro a mas barato."""
+    ref = static.refs.get(item_id)
+    if ref is None:
+        return []
+    parts = [out for c in ref.components if (out := ref_out(static, c)) is not None]
+    parts.sort(key=lambda c: -c["gold"])
+    return parts
+
+
+def owned_out(static: StaticData, items: tuple[int, ...]) -> list[dict]:
+    """Todo lo que el jugador lleva encima, componentes incluidos; sin consumibles.
+
+    Antes se filtraba por static.items (solo finales) y los componentes desaparecian: un Galio
+    con botas + Brazal Cristalino + un item final se veia con un solo item.
+    """
+    out = []
+    for i in items:
+        ref = static.refs.get(i)
+        if ref is None or ref.is_consumable:
+            continue
+        if (entry := ref_out(static, i)) is not None:
+            out.append(entry)
+    out.sort(key=lambda c: (c["isComponent"], -c["gold"]))
+    return out
+
+
+def pick_out(static: StaticData, p: Pick | None) -> dict | None:
     if p is None:
         return None
     return {"id": p.item.id, "name": p.item.name, "image": p.item.image, "gold": p.item.gold,
-            "score": round(p.score, 2), "reasons": p.reasons, "owned": p.owned}
+            "score": round(p.score, 2), "reasons": p.reasons, "owned": p.owned,
+            "recipe": recipe_out(static, p.item.id)}
 
 
-def build_out(title: str, boots: Pick | None, picks: list[Pick]) -> dict:
+def build_out(static: StaticData, title: str, boots: Pick | None, picks: list[Pick]) -> dict:
     gold = sum(p.item.gold for p in picks) + (boots.item.gold if boots else 0)
-    return {"title": title, "boots": pick_out(boots), "items": [pick_out(p) for p in picks], "totalGold": gold}
+    return {"title": title, "boots": pick_out(static, boots),
+            "items": [pick_out(static, p) for p in picks], "totalGold": gold}
 
 
 def profile_out(tp: TeamProfile, enemy: bool) -> dict:
@@ -72,8 +110,7 @@ def profile_out(tp: TeamProfile, enemy: bool) -> dict:
 
 
 def champ_out(static: StaticData, p: Player, is_me: bool = False) -> dict:
-    items = [{"id": i, "name": static.items[i].name, "image": static.items[i].image}
-             for i in p.items if i in static.items]
+    items = owned_out(static, p.items)
     c = static.champions.get(p.key)
     if c is None:
         return {"key": p.key, "name": p.key, "image": "", "archetype": "", "archetypeLabel": "",
@@ -105,22 +142,22 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
     ctx = ctx_for(active)
     pool = candidates(ctx)
     main = assemble(ctx, pool, owned_main)
-    builds = [build_out(f"Opción A · {MODE_LABELS[active]}", best_boots(ctx, owned_boots), main)]
+    builds = [build_out(static, f"Opción A · {MODE_LABELS[active]}", best_boots(ctx, owned_boots), main)]
     first_new = next((p for p in main if not p.owned), None)
     if first_new is not None:
         variant = assemble(ctx, pool, owned_main, exclude={first_new.item.id})
         if {p.item.id for p in variant} != {p.item.id for p in main}:
-            builds.append(build_out(f"Opción B · {MODE_LABELS[active]} (variante)",
+            builds.append(build_out(static, f"Opción B · {MODE_LABELS[active]} (variante)",
                                     best_boots(ctx, owned_boots), variant))
     other = "damage" if active == "tank" else "tank"
     octx = ctx_for(other)
-    builds.append(build_out(f"Si prefieres {MODE_LABELS[other].lower()}", best_boots(octx, owned_boots),
-                            assemble(octx, candidates(octx), owned_main)))
+    builds.append(build_out(static, f"Si prefieres {MODE_LABELS[other].lower()}",
+                            best_boots(octx, owned_boots), assemble(octx, candidates(octx), owned_main)))
     return {
         "mode": active, "suggestedMode": suggested, "suggestedReason": reason,
         "archetype": arche, "archetypeLabel": ARCHETYPE_LABELS[arche], "builds": builds,
-        "situational": [pick_out(p) for p in situational(ctx, pool, main)],
-        "nextItem": pick_out(first_new), "enemyProfile": profile_out(enemy, True),
+        "situational": [pick_out(static, p) for p in situational(ctx, pool, main)],
+        "nextItem": pick_out(static, first_new), "enemyProfile": profile_out(enemy, True),
         "allyProfile": profile_out(ally, False), "knownEnemies": len(enemies),
         # de donde salio el prior, para que la UI pueda decirlo
         "priorsSource": "stats" if data.reasons else "reglas",

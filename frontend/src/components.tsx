@@ -5,9 +5,24 @@ import type {
 
 export function ItemIcon({ item, size = 44 }: { item: ItemBrief | ItemPick; size?: number }) {
   const owned = "owned" in item && item.owned;
+  const cls = `item${owned ? " owned" : ""}${item.isComponent ? " part" : ""}`;
+  const title = item.isComponent ? `${item.name} (componente)` : item.name;
+  return <img className={cls} src={item.image} alt={item.name} title={title} width={size} height={size} />;
+}
+
+/** Los componentes de un ítem: lo que compras mientras juntas el oro. */
+export function ItemRecipe({ parts }: { parts: ItemBrief[] }) {
+  if (!parts.length) return null;
   return (
-    <img className={`item${owned ? " owned" : ""}`} src={item.image} alt={item.name} title={item.name}
-      width={size} height={size} />
+    <div className="recipe">
+      <span className="recipe-label">Se arma con</span>
+      {parts.map((c) => (
+        <span className="part-chip" key={c.id}>
+          <ItemIcon item={c} size={20} />
+          {c.name} <span className="muted">{c.gold}</span>
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -114,6 +129,7 @@ export function BuildCard({ build }: { build: Build }) {
             <div className="grow">
               <strong>{it.name}</strong>{it.owned && <span className="badge">comprado</span>}
               <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+              {!it.owned && <ItemRecipe parts={it.recipe} />}
             </div>
           </div>
         ))}

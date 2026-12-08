@@ -1,8 +1,16 @@
 export type Mode = "tank" | "damage";
 export type Dim = "healing" | "shields" | "cc" | "burst" | "poke" | "tank" | "autos" | "crit";
 
-export interface ItemBrief { id: number; name: string; image: string; }
-export interface ItemPick extends ItemBrief { gold: number; score: number; reasons: string[]; owned: boolean; }
+export interface ItemBrief {
+  id: number; name: string; image: string; gold: number;
+  /** true = componente, no un ítem final. */
+  isComponent: boolean;
+}
+export interface ItemPick extends ItemBrief {
+  score: number; reasons: string[]; owned: boolean;
+  /** La receta directa: lo que hay que comprar para armarlo. */
+  recipe: ItemBrief[];
+}
 export interface Build { title: string; boots: ItemPick | null; items: ItemPick[]; totalGold: number; }
 
 export type Profile = Record<Dim, number> & { adShare: number; apShare: number; highlights: string[] };

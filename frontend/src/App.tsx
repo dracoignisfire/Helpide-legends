@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useLiveState } from "./useLiveState";
 import type { AppState, Mode } from "./types";
 import {
-  AugmentPanel, BenchRanking, BuildCard, ChampList, ItemIcon, ManualPanel, ModeSelector, ProfileBars,
+  AugmentPanel, BenchRanking, BuildCard, ChampList, ItemIcon, ItemRecipe, ManualPanel, ModeSelector,
+  ProfileBars,
 } from "./components";
 
 const STATUS_LABEL: Record<AppState["status"], string> = {
@@ -88,6 +89,7 @@ export default function App() {
                   <div className="grow">
                     <strong>{rec.nextItem.name}</strong>
                     <ul className="reasons">{rec.nextItem.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                    <ItemRecipe parts={rec.nextItem.recipe} />
                   </div>
                 </div>
               </div>
@@ -103,6 +105,7 @@ export default function App() {
                       <div className="grow">
                         <strong>{it.name}</strong>
                         <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                        <ItemRecipe parts={it.recipe} />
                       </div>
                     </div>
                   ))}
