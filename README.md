@@ -23,6 +23,9 @@ Te dice qué build armar en ARAM según si quieres **aguantar** o **hacer daño*
 - usa "Modo manual" en la UI (la casilla *ARAM: Mayhem* te deja probar el panel de aumentos).
 
 ## Si no detecta la partida (plan B)
+Primero mira `docker compose logs backend`. Si ves `403 Forbidden` contra la LCU, es la cabecera
+`Host` (ya corregida). Si ves errores de conexión o timeouts, ahí sí toca el puente:
+
 1. Pon `LIVE_SOURCE=push` en `.env` y ejecuta `docker compose up -d`.
 2. En Windows: `py -m pip install httpx` y luego `py bridge/bridge.py`. Deja el puente abierto mientras juegas.
 

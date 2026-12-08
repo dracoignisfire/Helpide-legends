@@ -94,8 +94,12 @@ def match_from_raw(raw: RawSnapshot, static: StaticData) -> Match:
     players = live.get("allPlayers") or []
     if isinstance(players, list) and players:
         return _from_live(raw, live, players, static)
-    if raw.lcu_phase == "ChampSelect" and isinstance(raw.champ_select, dict):
-        return _from_champ_select(raw, raw.champ_select, static)
+    if raw.lcu_phase == "ChampSelect":
+        # Sin sesion (403, timeout o cambio de esquema) igual se reporta la fase: si cayera al
+        # Match() de abajo la UI diria "esperando partida", que es indistinguible de no jugar.
+        if isinstance(raw.champ_select, dict):
+            return _from_champ_select(raw, raw.champ_select, static)
+        return Match(phase="champ_select", game_mode=raw.lcu_game_mode, queue_id=raw.lcu_queue_id)
     if raw.lcu_phase in ("GameStart", "InProgress"):
         return Match(phase="loading", game_mode=raw.lcu_game_mode, queue_id=raw.lcu_queue_id)
     return Match()

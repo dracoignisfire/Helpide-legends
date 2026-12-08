@@ -18,6 +18,8 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
   Ítems = comprables en mapa 12, finales (sin mejora comprable) o botas. Stats/efectos se parsean del texto en_US.
 - backend/app/live/sources.py — DirectSource (LCU + 2999 vía host.docker.internal) | PushSource (puente) | DemoSource.
   SOLO puede importar httpx + stdlib (lo reutiliza bridge/bridge.py).
+  La LCU exige `Host: 127.0.0.1:<puerto>`: con cualquier otro valor responde 403 aunque las
+  credenciales del lockfile sean correctas. El puerto 2999 no lo pide.
 - backend/app/live/hub.py — bucle ~1 Hz: fuente → Match → estado JSON → WebSocket /ws. Resetea el modo al entrar a champ select.
 - backend/app/engine/match.py — Player/Match y parseo de LCU / Live Client. ARAM permite campeones repetidos
   entre equipos: nunca indexar jugadores por campeón.
@@ -81,6 +83,8 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - Riot API (fase 2): dev key caduca cada 24 h; personal key 20 req/s y 100 req/2 min. La clave nunca va al
   frontend ni aparece en el estado JSON: solo la leen el backend y el servicio crawler.
 - Meraki es comunitario y opcional: si falla, se sigue con Data Dragon y overrides.
+- Verificado en Windows con Docker Desktop: host.docker.internal SÍ alcanza la LCU y el 2999
+  aunque escuchen solo en 127.0.0.1, así que LIVE_SOURCE=direct funciona y el puente es plan B real.
 - Data Dragon publica copias de ítems de otros modos (Arena 12xxxx/22xxxx, throwback 77xxxx, Golden Spatula
   994403) marcadas como comprables en el mapa 12: se filtran por MODE_VARIANT_ID (ids de 6 cifras).
 - En 16.23.1 Guardian Angel trae maps["12"] = false, así que no hay ítem con `revive` en ARAM.

@@ -39,10 +39,12 @@ def read_lockfile(path: str) -> tuple[int, str] | None:
 
 
 class DirectSource:
-    def __init__(self, host: str, lockfile_path: str, timeout: float = 1.5) -> None:
+    def __init__(self, host: str, lockfile_path: str, timeout: float = 1.5,
+                 client: httpx.AsyncClient | None = None) -> None:
         self.host = host
         self.lockfile_path = lockfile_path
-        self.client = httpx.AsyncClient(verify=False, timeout=timeout)  # certificados autofirmados de Riot
+        # verify=False: Riot firma la LCU con un certificado propio.
+        self.client = client or httpx.AsyncClient(verify=False, timeout=timeout)
 
     async def _get(self, url: str, headers: dict | None = None) -> Any:
         resp = await self.client.get(url, headers=headers)
@@ -54,7 +56,10 @@ class DirectSource:
         if lock:
             port, password = lock
             token = base64.b64encode(f"riot:{password}".encode()).decode()
-            headers = {"Authorization": f"Basic {token}"}
+            # La LCU exige Host: 127.0.0.1:<puerto> (se protege de DNS rebinding) y devuelve 403
+            # a cualquier otro valor, aunque las credenciales esten bien. Al entrar por
+            # host.docker.internal httpx pondria ese nombre, asi que hay que forzarlo.
+            headers = {"Authorization": f"Basic {token}", "Host": f"127.0.0.1:{port}"}
             base = f"https://{self.host}:{port}"
             try:
                 phase = await self._get(f"{base}/lol-gameflow/v1/gameflow-phase", headers)
