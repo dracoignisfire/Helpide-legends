@@ -7,7 +7,17 @@ from ..static_data import StaticData
 from . import augments as augments_engine
 from .champselect import rank_bench
 from .match import Match, Player
-from .profiles import ARCHETYPE_LABELS, FRONTLINE, SQUISHY, TeamProfile, archetype_of, physical_share, team_profile
+from .priors import PriorResult, Priors
+from .profiles import (
+    ARCHETYPE_LABELS,
+    FRONTLINE,
+    SQUISHY,
+    TeamProfile,
+    archetype_of,
+    enemy_conditions,
+    physical_share,
+    team_profile,
+)
 from .scoring import MODE_LABELS, Context, Pick, assemble, best_boots, candidates, situational, weights_for
 
 _PROFILE_LABELS = {
@@ -74,20 +84,23 @@ def champ_out(static: StaticData, p: Player, is_me: bool = False) -> dict:
 
 
 def recommend(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
-              mode: str | None = None) -> dict:
+              mode: str | None = None, priors: Priors | None = None) -> dict:
     champ = static.champions[me.key]
     arche = archetype_of(champ, static)
     enemy, ally = team_profile(enemies, static), team_profile(allies, static)
     suggested, reason = suggest_mode(arche, allies, static)
     active = mode if mode in MODE_LABELS else suggested
-    physical, priors = physical_share(champ, static), priors_for(static, champ.key)
+    physical = physical_share(champ, static)
+    data = priors.for_champion(static.version, champ.key, enemy_conditions(enemy)) if priors else None
+    data = data or PriorResult(weights=priors_for(static, champ.key))
     owned = [static.items[i] for i in me.items if i in static.items]
     owned_boots = [i for i in owned if i.is_boots]
     owned_main = [i for i in owned if not i.is_boots]
 
     def ctx_for(m: str) -> Context:
         return Context(static=static, me=champ, archetype=arche, mode=m, enemy=enemy, ally=ally,
-                       weights=weights_for(arche, m, physical), priors=priors)
+                       weights=weights_for(arche, m, physical), priors=data.weights,
+                       prior_reasons=data.reasons, pool_ids=data.pool_ids)
 
     ctx = ctx_for(active)
     pool = candidates(ctx)
@@ -109,11 +122,15 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
         "situational": [pick_out(p) for p in situational(ctx, pool, main)],
         "nextItem": pick_out(first_new), "enemyProfile": profile_out(enemy, True),
         "allyProfile": profile_out(ally, False), "knownEnemies": len(enemies),
+        # de donde salio el prior, para que la UI pueda decirlo
+        "priorsSource": "stats" if data.reasons else "reglas",
+        "statsPool": data.pool_ids is not None,
     }
 
 
 def build_state(match: Match, static: StaticData, mode: str | None,
-                augments: list[augments_engine.Offered] | None = None) -> dict:
+                augments: list[augments_engine.Offered] | None = None,
+                priors: Priors | None = None) -> dict:
     state: dict = {
         "status": match.phase, "patch": static.version, "isAram": match.is_aram, "isMayhem": match.is_mayhem,
         "gameMode": match.game_mode, "queueId": match.queue_id, "mode": mode,
@@ -138,7 +155,7 @@ def build_state(match: Match, static: StaticData, mode: str | None,
     if match.phase == "champ_select":
         notes.append("Los enemigos se conocen al cargar: por ahora es una build base según tu equipo.")
     state["message"] = " ".join(notes)
-    rec = recommend(static, match.me, match.allies, match.enemies, mode)
+    rec = recommend(static, match.me, match.allies, match.enemies, mode, priors)
     state.update(
         me=champ_out(static, match.me, True),
         allies=[champ_out(static, p) for p in match.allies],

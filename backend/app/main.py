@@ -18,6 +18,7 @@ from .engine.match import Match, Player
 from .live.hub import Hub
 from .live.sources import PushSource, RawSnapshot, make_source
 from .static_data import load_static_data
+from .stats.priors import SqlitePriors
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("aram")
@@ -28,8 +29,14 @@ async def lifespan(app: FastAPI):
     static = await load_static_data(settings.cache_dir, settings.locale, settings.ddragon_version)
     log.info("Parche %s: %d campeones, %d items de ARAM", static.version, len(static.champions),
              len(static.items))
+    priors = SqlitePriors(settings.stats_db_path)
+    app.state.priors = priors
+    if priors.available:
+        log.info("Priors de la fase 2 desde %s", settings.stats_db_path)
+    else:
+        log.info("Sin priors en %s: salen de data/core_builds.json (fase 1)", settings.stats_db_path)
     source = make_source(settings)
-    app.state.hub = Hub(static, source, settings.poll_interval)
+    app.state.hub = Hub(static, source, settings.poll_interval, priors)
     task = asyncio.create_task(app.state.hub.run())
     try:
         yield
@@ -70,7 +77,9 @@ class AugmentsIn(BaseModel):
 
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
-    return {"ok": True, "patch": hub().static.version, "source": settings.live_source}
+    priors: SqlitePriors = app.state.priors
+    return {"ok": True, "patch": hub().static.version, "source": settings.live_source,
+            "stats": priors.available}
 
 
 @app.get("/api/state")

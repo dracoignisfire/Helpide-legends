@@ -36,6 +36,29 @@ services:
       - "${UI_BIND:-0.0.0.0}:${UI_PORT:-8080}:80"
     restart: unless-stopped
 
+  # Fase 2: solo arranca con `--profile stats` y necesita RIOT_API_KEY + RIOT_ID.
+  crawler:
+    build: ./backend
+    profiles: ["stats"]
+    command: ["python", "-m", "app.stats.crawler", "--loop"]
+    environment:
+      DISPLAY_LOCALE: ${DISPLAY_LOCALE:-es_MX}
+      CACHE_DIR: /cache
+      RIOT_API_KEY: ${RIOT_API_KEY:-}
+      RIOT_PLATFORM: ${RIOT_PLATFORM:-la1}
+      RIOT_REGION: ${RIOT_REGION:-}
+      RIOT_ID: ${RIOT_ID:-}
+    volumes:
+      - type: volume
+        source: cache
+        target: /cache
+      - type: bind
+        source: ./backend/data
+        target: /app/data
+        read_only: true
+    # Si faltan RIOT_API_KEY o RIOT_ID el crawler sale con un mensaje claro en el log.
+    restart: on-failure:3
+
   ollama:
     image: ollama/ollama:latest
     profiles: ["llm"]

@@ -28,6 +28,12 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
 - backend/app/engine/augments.py — aumentos de Mayhem por etiquetas (TAG_LABELS). Sin API oficial: el panel
   pide nombre + etiquetas y data/mayhem_augments.json es el catálogo que el usuario va llenando.
 - backend/app/engine/recommender.py — sugerencia de modo, opciones A/B/otro modo, situacionales, JSON de estado.
+- backend/app/engine/priors.py — contrato (Protocol) de priors: el motor no sabe si vienen de
+  core_builds.json o de SQLite, así que sigue siendo testeable sin red ni base.
+- backend/app/stats/ — fase 2. riot.py (token bucket 20/s + 100/2 min, backoff con Retry-After),
+  db.py (/cache/stats.sqlite), crawler.py (semilla por Riot ID → BFS por participantes),
+  aggregate.py (priors por parche/campeón/ítem y condicionados al perfil enemigo),
+  priors.py (SqlitePriors), backtest.py.
 - backend/data/*.json — overrides editables + catálogo de aumentos (reiniciar backend tras editarlos).
 - frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
 - bridge/bridge.py — plan B nativo que envía snapshots a POST /api/ingest.
@@ -42,7 +48,9 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - defensa: vida + armadura·2·%AD_enemigo + RM·2·%AP_enemigo, dividida por (1 + 0.35·ítems defensivos ya elegidos).
 - counters: efectos (grievous, anti_shield, stasis, cleanse, anti_crit, …) × intensidad del perfil enemigo;
   efecto repetido ×0.15; dos ítems de penetración % ×0.4.
-- prior: core_builds.json (fase 2: SQLite con Match-V5).
+- prior: core_builds.json; con /cache/stats.sqlite pasa a ser pick rate + winrate bayesiano (50 %, k=20)
+  y la razón se vuelve el winrate condicionado ("Gana 54 % contra equipos con mucha curación").
+  Con ≥200 partidas del campeón el pool lo reemplazan los ítems con pick rate ≥3 %.
 - elegibilidad: ≥40 % del oro del ítem en stats que valora el arquetipo; ítems ≥75 % defensivos solo para primera línea.
 - 5 ítems greedy + botas; los ítems ya comprados se fijan primero; penetración % al final del orden.
 - MODE_WEIGHTS: damage {off 1, def .25, off_fx 1, def_fx .55}; tank {off .35, def 1, off_fx .7, def_fx 1}.
@@ -51,6 +59,9 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - docker compose up -d --build            (normal)
 - LIVE_SOURCE=demo en .env                (partida simulada)
 - docker compose run --rm backend pytest -q
+- docker compose --profile stats up -d crawler  (fase 2; necesita RIOT_API_KEY y RIOT_ID)
+- docker compose run --rm backend python -m app.stats.crawler --aggregate-only   (recalcular priors)
+- docker compose run --rm backend python -m app.stats.backtest --per-champion
 - docker compose logs -f backend
 - curl http://localhost:8000/api/debug/items   (auditar ítems tras cada parche)
 - cd frontend && npm install && npm run dev   (UI en :5173 con proxy a :8000)
@@ -67,7 +78,8 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 
 ## Datos y límites
 - ARAM: cola 450 / gameMode ARAM / mapa 12. Mayhem: cola 2400 / gameMode KIWI.
-- Riot API (fase 2): dev key caduca cada 24 h; personal key 20 req/s y 100 req/2 min. La clave nunca va al frontend.
+- Riot API (fase 2): dev key caduca cada 24 h; personal key 20 req/s y 100 req/2 min. La clave nunca va al
+  frontend ni aparece en el estado JSON: solo la leen el backend y el servicio crawler.
 - Meraki es comunitario y opcional: si falla, se sigue con Data Dragon y overrides.
 - Data Dragon publica copias de ítems de otros modos (Arena 12xxxx/22xxxx, throwback 77xxxx, Golden Spatula
   994403) marcadas como comprables en el mapa 12: se filtran por MODE_VARIANT_ID (ids de 6 cifras).

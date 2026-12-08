@@ -57,6 +57,9 @@ class Context:
     ally: TeamProfile
     weights: dict[str, float]
     priors: dict[int, float] = field(default_factory=dict)
+    prior_reasons: dict[int, str] = field(default_factory=dict)
+    # Si no es None, reemplaza el pool de candidatos (fase 2: los items que la gente si compra).
+    pool_ids: set[int] | None = None
 
 
 @dataclass
@@ -173,12 +176,16 @@ def score_item(item: Item, ctx: Context, bs: BuildState | None = None) -> Pick:
     prior = ctx.priors.get(item.id, 0.0)
     if prior:
         total += 0.8 * prior
-        reasons.append((0.8 * prior, "Habitual en builds de ARAM de tu campeón"))
+        why = ctx.prior_reasons.get(item.id) or "Habitual en builds de ARAM de tu campeón"
+        reasons.append((0.8 * prior, why))
     reasons.sort(key=lambda r: -r[0])
     return Pick(item=item, score=round(total, 3), reasons=[w for _, w in reasons[:3]], counter=round(counter, 3))
 
 
 def candidates(ctx: Context) -> list[Item]:
+    if ctx.pool_ids is not None:
+        # Con datos reales el pool lo manda la gente, no las reglas de elegibilidad.
+        return [it for it in ctx.static.items.values() if not it.is_boots and it.id in ctx.pool_ids]
     return [it for it in ctx.static.items.values() if not it.is_boots and eligible(it, ctx)]
 
 

@@ -26,6 +26,19 @@ Te dice qué build armar en ARAM según si quieres **aguantar** o **hacer daño*
 1. Pon `LIVE_SOURCE=push` en `.env` y ejecuta `docker compose up -d`.
 2. En Windows: `py -m pip install httpx` y luego `py bridge/bridge.py`. Deja el puente abierto mientras juegas.
 
+## Estadísticas reales (fase 2, opcional)
+Sin esto la app funciona igual: las builds salen de las reglas. Con una clave de Riot, además
+aprende de partidas reales (qué compra la gente con tu campeón y con qué winrate).
+
+1. En el `.env`: `RIOT_API_KEY`, `RIOT_PLATFORM` (p. ej. `la1`) y `RIOT_ID` (`TuNombre#TAG`).
+2. `docker compose --profile stats up -d crawler` y déjalo correr un rato (la clave personal
+   permite 20 peticiones/s y 100 cada 2 min, así que juntar muestra toma horas).
+3. `docker compose logs -f crawler` para ver cuántas partidas lleva.
+
+Cuando haya datos, la UI pasa de mostrar *📐 reglas* a *📊 partidas reales* y las razones de los
+ítems cambian a cosas como "Gana 54 % contra equipos con mucha curación". Con menos de 200
+partidas del campeón los ítems siguen saliendo de las reglas y solo se les ajusta el peso.
+
 ## IA local (opcional)
 1. Pon `OLLAMA_URL=http://ollama:11434` en `.env`.
 2. `docker compose --profile llm up -d`

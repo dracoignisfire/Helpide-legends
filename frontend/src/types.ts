@@ -16,6 +16,10 @@ export interface Recommendation {
   mode: Mode; suggestedMode: Mode; suggestedReason: string; archetype: string; archetypeLabel: string;
   builds: Build[]; situational: ItemPick[]; nextItem: ItemPick | null;
   enemyProfile: Profile; allyProfile: Profile; knownEnemies: number;
+  /** "stats" = priors de partidas reales (fase 2); "reglas" = core_builds.json. */
+  priorsSource: "stats" | "reglas";
+  /** true = el pool de ítems sale de lo que la gente compra, no de las reglas de elegibilidad. */
+  statsPool: boolean;
 }
 
 export interface BenchPick {

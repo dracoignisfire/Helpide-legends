@@ -30,9 +30,11 @@ Hay que decirlo en el mismo renglón que el resultado, porque si no el número e
 - **El motor conoce los ítems finales del enemigo, el jugador no.** Al reconstruir la
   recomendación se usan los campeones enemigos (eso sí es visible desde el minuto 0) pero
   **nunca** sus ítems finales, porque eso sería hacer trampa.
-- **Las reglas y los datos se tocan.** `core_builds.json` y los priors de SQLite salen de las
-  mismas partidas. Para que la prueba valga hay que **partir la base**: priors con las partidas
-  anteriores a un corte de fecha, y medir con las posteriores.
+- **Las reglas y los datos se tocan.** Los priors de SQLite salen de las mismas partidas que se
+  están midiendo. Por eso el comando corre **con las reglas solas** por defecto: así no hay fuga.
+  `--with-priors` existe para comparar, pero ese número está inflado y no sirve como evidencia
+  (para que sirviera habría que calcular los priors solo con partidas anteriores a un corte de
+  fecha, y eso todavía no está implementado).
 - **Muestra pequeña.** Con una clave personal (20 req/s, 100 req/2 min) juntar decenas de miles de
   partidas toma días. Debajo de ~2000 participantes por campeón el intervalo de confianza es tan
   ancho que no dice nada; conviene reportar el agregado y solo los campeones con muestra suficiente.
@@ -43,21 +45,23 @@ Requiere la fase 2 andando (`RIOT_API_KEY` en el `.env` y el perfil `stats` leva
 para tener partidas en `/cache/stats.sqlite`):
 
 ```bash
-docker compose --profile stats up -d crawler     # junta partidas (se puede dejar corriendo)
-docker compose run --rm backend python -m app.stats.backtest --min-matches 500 --split-date 2026-11-01
+docker compose --profile stats up -d crawler      # junta partidas (se puede dejar corriendo)
+docker compose run --rm backend python -m app.stats.backtest --per-champion
 ```
 
-Imprime la tabla y la vuelve a escribir en la sección **Resultados** de este archivo.
+Imprime la tabla en Markdown por stdout: pégala en la sección **Resultados** de este archivo.
 
-Opciones útiles:
+Opciones:
 
 | Opción | Para qué |
 |---|---|
-| `--match >= N` | cambiar el umbral de coincidencias (4 por defecto, de 6) |
-| `--split-date YYYY-MM-DD` | priors con lo anterior, medición con lo posterior |
+| `--match N` | umbral de coincidencias sobre 6 (4 por defecto) |
 | `--duration 900-1500` | solo partidas en ese rango de segundos, para el sesgo de duración |
-| `--mode tank\|damage` | medir un solo objetivo |
+| `--mode tank\|damage` | forzar un objetivo en vez del que sugiere el motor |
 | `--champion Jinx` | un campeón concreto |
+| `--per-champion` | además, la tabla por campeón |
+| `--min-matches N` | muestra mínima para que un campeón salga en esa tabla (100 por defecto) |
+| `--with-priors` | incluir los priors de SQLite (ojo: hay fuga, ver arriba) |
 
 ## Resultados
 
@@ -72,6 +76,6 @@ _Pendiente: no hay partidas en la base todavía. Corre el `crawler` y después e
 
 - **Δ positiva y fuera del IC**: las reglas aportan. Vale subir el peso de los priors.
 - **Δ ~0**: las reglas están empatando con lo que la gente ya hace. Toca mirar por campeón cuáles
-  fallan (la tabla sale por campeón con `--per-champion`).
+  fallan (`--per-champion`).
 - **Δ negativa**: alguna regla está empujando ítems malos. Revisa primero las de mayor peso en
   `scoring.py` (`EFFECT_COUNTERS`) y los arquetipos de `champion_overrides.json`.

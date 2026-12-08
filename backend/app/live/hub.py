@@ -7,6 +7,7 @@ from typing import Any
 
 from ..engine.augments import Offered
 from ..engine.match import Match, match_from_raw
+from ..engine.priors import Priors
 from ..engine.recommender import build_state
 from ..static_data import StaticData
 
@@ -14,13 +15,15 @@ log = logging.getLogger(__name__)
 
 
 class Hub:
-    def __init__(self, static: StaticData, source: Any, interval: float) -> None:
+    def __init__(self, static: StaticData, source: Any, interval: float,
+                 priors: Priors | None = None) -> None:
         self.static, self.source, self.interval = static, source, interval
+        self.priors = priors
         self.mode: str | None = None
         self.augments: list[Offered] = []
         self.manual: Match | None = None
         self.match = Match()
-        self.state: dict = build_state(self.match, static, None, [])
+        self.state: dict = build_state(self.match, static, None, [], priors)
         self.clients: set = set()
         self._sig: tuple | None = None
         self._phase = "waiting"
@@ -51,7 +54,7 @@ class Hub:
             if sig == self._sig and not force:
                 return
             self._sig, self.match = sig, match
-            self.state = build_state(match, self.static, self.mode, self.augments)
+            self.state = build_state(match, self.static, self.mode, self.augments, self.priors)
         await self.broadcast()
 
     async def set_mode(self, mode: str) -> None:

@@ -157,6 +157,33 @@ class TeamProfile:
     top: dict[str, list[str]] = field(default_factory=dict)
 
 
+# Perfiles de equipo enemigo por los que la fase 2 condiciona el winrate.
+# La definicion vive aqui para que el agregado de stats y el recomendador usen el mismo corte.
+CONDITION_LABELS = {
+    "healing": "con mucha curación",
+    "ad": "con daño sobre todo físico",
+    "ap": "con daño sobre todo mágico",
+    "burst": "con mucho daño explosivo",
+}
+CONDITIONS = tuple(CONDITION_LABELS)
+
+
+def enemy_conditions(tp: TeamProfile) -> set[str]:
+    """Etiquetas del equipo enemigo: curación alta, AD>65 %, AP>65 %, burst alto."""
+    if tp.size == 0:
+        return set()
+    out = set()
+    if tp.healing >= 0.5:
+        out.add("healing")
+    if tp.ad_share >= 0.65:
+        out.add("ad")
+    if tp.ap_share >= 0.65:
+        out.add("ap")
+    if tp.burst >= 0.5:
+        out.add("burst")
+    return out
+
+
 def team_profile(players: list[Player], static: StaticData) -> TeamProfile:
     rows = []
     for p in players:

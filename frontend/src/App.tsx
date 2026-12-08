@@ -42,6 +42,13 @@ export default function App() {
         <span className="muted">{state ? STATUS_LABEL[state.status] : "Conectando…"}</span>
         {state?.isMayhem && <span className="badge">Mayhem</span>}
         <span className="spacer" />
+        {rec && (
+          <span className="muted" title={rec.statsPool
+            ? "El pool de ítems sale de partidas reales"
+            : "Priors de data/core_builds.json"}>
+            {rec.priorsSource === "stats" ? "📊 partidas reales" : "📐 reglas"}
+          </span>
+        )}
         {state?.patch && <span className="muted">Parche {state.patch}</span>}
       </header>
 
