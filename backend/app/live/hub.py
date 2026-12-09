@@ -9,6 +9,7 @@ from ..engine.augments import Offered
 from ..engine.match import Match, match_from_raw
 from ..engine.priors import Priors
 from ..engine.recommender import build_state
+from ..engine.timeline import Timeline
 from ..static_data import StaticData
 
 log = logging.getLogger(__name__)
@@ -22,8 +23,9 @@ class Hub:
         self.mode: str | None = None
         self.augments: list[Offered] = []
         self.manual: Match | None = None
+        self.timeline = Timeline()
         self.match = Match()
-        self.state: dict = build_state(self.match, static, None, [], priors)
+        self.state: dict = build_state(self.match, static, None, [], priors, self.timeline)
         self.clients: set = set()
         self._sig: tuple | None = None
         self._phase = "waiting"
@@ -50,11 +52,14 @@ class Hub:
                 self.mode = None  # partida nueva: volver a preguntar
                 self.augments = []  # los aumentos son de la partida anterior
             self._phase = match.phase
+            # El historico se actualiza siempre, aunque la firma no cambie: el reloj corre.
+            nuevas_compras = self.timeline.observe(match)
             sig = (match.signature(), self.mode, tuple(self.augments))
-            if sig == self._sig and not force:
+            if sig == self._sig and not force and not nuevas_compras:
                 return
             self._sig, self.match = sig, match
-            self.state = build_state(match, self.static, self.mode, self.augments, self.priors)
+            self.state = build_state(match, self.static, self.mode, self.augments, self.priors,
+                                     self.timeline)
         await self.broadcast()
 
     async def set_mode(self, mode: str) -> None:

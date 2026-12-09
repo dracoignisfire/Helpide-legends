@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type {
-  AugmentPick, AugmentsMeta, BenchPick, Build, Champ, Dim, ItemBrief, ItemPick, Mode, Profile,
+  AugmentPick, AugmentsMeta, BenchPick, Build, Champ, Dim, GameTimeline, ItemBrief, ItemPick, Mode,
+  Profile, Purchase, TimelineEvent,
 } from "./types";
 
 export function ItemIcon({ item, size = 44 }: { item: ItemBrief | ItemPick; size?: number }) {
@@ -326,6 +327,100 @@ export function ManualPanel({ active }: { active: boolean }) {
           {error && <p className="error">{error}</p>}
         </>
       )}
+    </div>
+  );
+}
+
+const VERDICT_LABEL: Record<Purchase["verdict"], string> = {
+  buena: "buena compra", ok: "sirve", mejorable: "había mejor",
+};
+
+/** Qué tan bien le viene a tu campeón cada ítem que ya compraste. */
+export function PurchaseReview({ purchases }: { purchases: Purchase[] }) {
+  if (!purchases.length) return null;
+  return (
+    <div className="card">
+      <h2>Lo que compraste</h2>
+      <div className="build">
+        {purchases.map((c) => (
+          <div className="build-item" key={c.id}>
+            <ItemIcon item={c} size={44} />
+            <div className="grow">
+              <strong>{c.name}</strong>
+              <span className={`verdict ${c.verdict}`}>{VERDICT_LABEL[c.verdict]}</span>
+              <p className="muted small nomargin">{c.label}</p>
+              <ul className="reasons">
+                {c.reasons.map((r) => <li key={r}>{r}</li>)}
+                {c.warnings.map((w) => <li className="warn" key={w}>{w}</li>)}
+              </ul>
+              {c.alternative && (
+                <div className="recipe">
+                  <span className="recipe-label">En su lugar</span>
+                  <span className="part-chip">
+                    <ItemIcon item={{ ...c.alternative, gold: 0, isComponent: false }} size={20} />
+                    {c.alternative.name}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const SIDE_LABEL: Record<TimelineEvent["side"], string> = { me: "Tú", ally: "Aliado", enemy: "Enemigo" };
+
+/** Histórico: en qué orden y en qué minuto se armó cada build. */
+export function TimelinePanel({ timeline }: { timeline: GameTimeline }) {
+  const [side, setSide] = useState<"all" | TimelineEvent["side"]>("all");
+  if (!timeline.events.length) return null;
+
+  const visibles = timeline.events.filter((e) => side === "all" || e.side === side);
+  const porJugador = new Map<string, { champion: string; side: TimelineEvent["side"]; evs: TimelineEvent[] }>();
+  for (const e of visibles) {
+    const row = porJugador.get(e.pid) ?? { champion: e.champion, side: e.side, evs: [] };
+    row.evs.push(e);
+    porJugador.set(e.pid, row);
+  }
+  const filtros: ["all" | TimelineEvent["side"], string][] = [
+    ["all", "Todos"], ["me", "Tú"], ["ally", "Aliados"], ["enemy", "Enemigos"],
+  ];
+
+  return (
+    <div className="card">
+      <h2>Histórico de compras <span className="muted small">{timeline.events.length} compras</span></h2>
+      {!timeline.fromStart && (
+        <p className="warn small">
+          Incompleto: empecé a mirar con la partida ya empezada, así que las primeras compras
+          salen todas con la misma hora.
+        </p>
+      )}
+      <div className="row tabs">
+        {filtros.map(([v, label]) => (
+          <button key={v} className={`chip${side === v ? " on" : ""}`} onClick={() => setSide(v)}>{label}</button>
+        ))}
+      </div>
+      <div className="timeline">
+        {[...porJugador.entries()].map(([pid, row]) => (
+          <div className="tl-player" key={pid}>
+            <div className="tl-head">
+              <strong>{row.champion}</strong> <span className="muted">{SIDE_LABEL[row.side]}</span>
+            </div>
+            <ol className="tl-steps">
+              {row.evs.map((e, i) => (
+                <li key={`${e.item.id}-${i}`}>
+                  <span className="tl-time">{mmss(e.at)}</span>
+                  <ItemIcon item={e.item} size={22} />
+                  <span className="tl-name">{e.item.name}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

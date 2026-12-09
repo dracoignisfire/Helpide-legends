@@ -18,7 +18,9 @@ from .profiles import (
     physical_share,
     team_profile,
 )
+from .review import review_purchases
 from .scoring import MODE_LABELS, Context, Pick, assemble, best_boots, candidates, situational, weights_for
+from .timeline import Timeline
 
 _PROFILE_LABELS = {
     "healing": "Mucha curación", "shields": "Muchos escudos", "cc": "Mucho control",
@@ -157,6 +159,7 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
         "mode": active, "suggestedMode": suggested, "suggestedReason": reason,
         "archetype": arche, "archetypeLabel": ARCHETYPE_LABELS[arche], "builds": builds,
         "situational": [pick_out(static, p) for p in situational(ctx, pool, main)],
+        "purchases": review_purchases(ctx, owned_main, pool),
         "nextItem": pick_out(static, first_new), "enemyProfile": profile_out(enemy, True),
         "allyProfile": profile_out(ally, False), "knownEnemies": len(enemies),
         # de donde salio el prior, para que la UI pueda decirlo
@@ -165,14 +168,31 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
     }
 
 
+def timeline_out(static: StaticData, timeline: Timeline | None) -> dict:
+    if timeline is None or not timeline.events:
+        return {"fromStart": True, "events": []}
+    eventos = []
+    for e in timeline.events:
+        ref = static.refs.get(e.item)
+        if ref is None or ref.is_consumable:
+            continue  # pociones y Porogalletas no cuentan como "se armó la build"
+        champ = static.champions.get(e.champion)
+        eventos.append({"at": round(e.at, 1), "pid": e.pid, "side": e.side,
+                        "champion": champ.name if champ else e.champion,
+                        "item": {"id": ref.id, "name": ref.name, "image": ref.image,
+                                 "gold": ref.gold, "isComponent": not ref.is_final}})
+    return {"fromStart": timeline.from_start, "events": eventos}
+
+
 def build_state(match: Match, static: StaticData, mode: str | None,
                 augments: list[augments_engine.Offered] | None = None,
-                priors: Priors | None = None) -> dict:
+                priors: Priors | None = None, timeline: Timeline | None = None) -> dict:
     state: dict = {
         "status": match.phase, "patch": static.version, "isAram": match.is_aram, "isMayhem": match.is_mayhem,
         "gameMode": match.game_mode, "queueId": match.queue_id, "mode": mode,
         "modeConfirmed": mode is not None, "me": None, "allies": [], "enemies": [], "bench": [],
-        "benchRanking": [], "augments": [], "recommendation": None, "message": "", "updatedAt": time.time(),
+        "benchRanking": [], "augments": [], "timeline": timeline_out(static, timeline),
+        "recommendation": None, "message": "", "updatedAt": time.time(),
     }
     if match.phase == "waiting":
         state["message"] = "Esperando una partida de ARAM… Abre League of Legends o usa el modo manual."

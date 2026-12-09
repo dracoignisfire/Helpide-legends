@@ -77,3 +77,17 @@ code { background: #0f1520; padding: 1px 4px; border-radius: 4px; font-size: 12p
 .recipe-label { color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-size: 10px; }
 .part-chip { display: inline-flex; align-items: center; gap: 4px; background: #0f1520; border: 1px solid var(--line); border-radius: 999px; padding: 2px 7px 2px 3px; }
 .mini-items { max-width: 170px; }
+.nomargin { margin: 2px 0 0; }
+.warn { color: #e0a33e; }
+.verdict { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; border-radius: 999px; padding: 2px 7px; margin-left: 6px; border: 1px solid; }
+.verdict.buena { color: var(--ok); border-color: var(--ok); }
+.verdict.ok { color: var(--muted); border-color: var(--line); }
+.verdict.mejorable { color: #e0a33e; border-color: #e0a33e; }
+.tabs { margin-bottom: 8px; }
+.timeline { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.tl-player { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #0f1520; }
+.tl-head { font-size: 13px; margin-bottom: 4px; }
+.tl-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.tl-steps li { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.tl-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; min-width: 36px; }
+.tl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

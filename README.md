@@ -14,6 +14,12 @@ Te dice qué build armar en ARAM según si quieres **aguantar** o **hacer daño*
 - **Builds**: opción A, una variante, y la del otro objetivo. Los ítems que ya compraste quedan fijos y marcados.
 - **Banca**: en selección de campeón te dice cuál de la banca encaja mejor con tus aliados y por qué;
   tu pick actual aparece al final como referencia.
+- **Lo que compraste**: veredicto de cada ítem tuyo (buena compra / sirve / había mejor) con su
+  posición en el ranking del motor y el motivo concreto si flojea, más la alternativa que
+  preferiría. Los ítems comprados se respetan en la build; esto solo los juzga.
+- **Histórico de compras**: en qué minuto compró cada cosa cada uno de los 10 jugadores, con
+  filtro por bando, para revisar en qué orden se armaron las builds. Se arma mirando la partida
+  a ~1 Hz, así que hay que tener la app abierta desde el inicio; si no, lo avisa.
 - **Aumentos de Mayhem**: Riot no los publica por API, así que el panel te deja escribir los 3 que te
   ofrecen y marcar qué hacen; los rankea con las mismas reglas. Si anotas el aumento en
   `backend/data/mayhem_augments.json` ya no tienes que marcar sus etiquetas otra vez.

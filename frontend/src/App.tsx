@@ -3,7 +3,7 @@ import { useLiveState } from "./useLiveState";
 import type { AppState, Mode } from "./types";
 import {
   AugmentPanel, BenchRanking, BuildCard, ChampList, ItemIcon, ItemRecipe, ManualPanel, ModeSelector,
-  ProfileBars,
+  ProfileBars, PurchaseReview, TimelinePanel,
 } from "./components";
 
 const STATUS_LABEL: Record<AppState["status"], string> = {
@@ -94,6 +94,7 @@ export default function App() {
                 </div>
               </div>
             )}
+            <PurchaseReview purchases={rec.purchases} />
             {rec.builds.map((b) => <BuildCard key={b.title} build={b} />)}
             {rec.situational.length > 0 && (
               <div className="card">
@@ -122,6 +123,7 @@ export default function App() {
         </main>
       )}
 
+      {state && <TimelinePanel timeline={state.timeline} />}
       <ManualPanel active={state?.status === "manual"} />
     </div>
   );

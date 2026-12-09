@@ -18,6 +18,9 @@ MAYHEM_MODES, MAYHEM_QUEUES = {"KIWI"}, {2400}
 class Player:
     key: str
     items: tuple[int, ...] = ()
+    # riotId del Live Client. En ARAM el mismo campeon puede estar en los dos equipos, asi que
+    # el historico se indexa por esto y nunca por `key`.
+    pid: str = ""
 
 
 @dataclass
@@ -48,7 +51,8 @@ class Match:
 def _player(p: dict, static: StaticData) -> Player:
     key = static.champion_key(p.get("rawChampionName")) or static.champion_key(p.get("championName"))
     items = tuple(int(i["itemID"]) for i in (p.get("items") or []) if isinstance(i, dict) and i.get("itemID"))
-    return Player(key or str(p.get("championName") or "?"), items)
+    pid = str(p.get("riotId") or p.get("summonerName") or "")
+    return Player(key or str(p.get("championName") or "?"), items, pid)
 
 
 def _from_live(raw: RawSnapshot, live: dict, players: list, static: StaticData) -> Match:

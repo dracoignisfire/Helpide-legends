@@ -33,6 +33,14 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
   mezcla AD/AP, control, poke/sustento, multiplicadores de ARAM). Tu pick actual va al final como referencia.
 - backend/app/engine/augments.py — aumentos de Mayhem por etiquetas (TAG_LABELS). Sin API oficial: el panel
   pide nombre + etiquetas y data/mayhem_augments.json es el catálogo que el usuario va llenando.
+- backend/app/engine/review.py — veredicto de los ítems YA comprados. El armado greedy los fija
+  primero, así que una compra mala igual sale en la Opción A: esto la mide aparte por su POSICIÓN
+  en el ranking del motor (comparar contra el ítem #1 haría que todo lo que no sea el mejor
+  parezca malo). Si no pasa la elegibilidad del arquetipo, es "mejorable" sin más.
+- backend/app/engine/timeline.py — histórico de compras de la partida. El Live Client solo dice
+  qué tiene cada uno AHORA, así que el hub observa a ~1 Hz y anota la primera vez que ve cada
+  ítem. Lleva CONTEO por ítem, no un set: un jugador puede llevar dos componentes iguales y puede
+  recomprar uno tras combinarlo. Se indexa por `pid` (riotId), nunca por campeón.
 - backend/app/engine/recommender.py — sugerencia de modo, opciones A/B/otro modo, situacionales, JSON de estado.
 - backend/app/engine/priors.py — contrato (Protocol) de priors: el motor no sabe si vienen de
   core_builds.json o de SQLite, así que sigue siendo testeable sin red ni base.
@@ -47,6 +55,8 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
 ## Estados
 waiting → champ_select (aliados + banca; enemigos desconocidos → build base) → loading → in_game → waiting.
 manual = equipos ingresados a mano (sin partida).
+El histórico se limpia al salir de in_game y marca `fromStart: false` si la primera observación
+llegó después de 90 s de partida (backend reiniciado a mitad): así no finge un histórico completo.
 
 ## Motor
 score = w_off·ofensiva + w_def·defensa + counters + prior
