@@ -21,6 +21,9 @@ class PriorResult:
     pool_ids: set[int] | None = None
     """Si no es None, reemplaza el pool de candidatos por los ítems que la gente sí compra."""
 
+    patch: str | None = None
+    """De qué parche salieron los datos: puede no ser el actual si el nuevo aún no tiene muestra."""
+
 
 class Priors(Protocol):
     def for_champion(self, version: str, champion: str, enemy_conditions: set[str]) -> PriorResult | None:

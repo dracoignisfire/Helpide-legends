@@ -165,6 +165,7 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
         # de donde salio el prior, para que la UI pueda decirlo
         "priorsSource": "stats" if data.reasons else "reglas",
         "statsPool": data.pool_ids is not None,
+        "priorsPatch": data.patch,
     }
 
 

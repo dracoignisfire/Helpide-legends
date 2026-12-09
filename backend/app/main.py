@@ -19,6 +19,7 @@ from .history import History
 from .live.hub import Hub
 from .live.sources import PushSource, RawSnapshot, make_source
 from .static_data import load_static_data
+from .stats.db import patch_key
 from .stats.priors import SqlitePriors
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -82,8 +83,9 @@ class AugmentsIn(BaseModel):
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     priors: SqlitePriors = app.state.priors
-    return {"ok": True, "patch": hub().static.version, "source": settings.live_source,
-            "stats": priors.available}
+    version = hub().static.version
+    return {"ok": True, "patch": version, "source": settings.live_source,
+            "stats": priors.has_data_for(version), "statsPatch": priors.patch_to_use(patch_key(version))}
 
 
 @app.get("/api/state")

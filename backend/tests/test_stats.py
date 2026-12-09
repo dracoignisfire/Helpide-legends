@@ -221,3 +221,44 @@ def test_los_limites_van_con_margen():
     assert [w for _, w in PERSONAL_LIMITS] == [w for _, w in PUBLISHED_LIMITS]  # mismas ventanas
     for (usado, _), (publicado, _) in zip(PERSONAL_LIMITS, PUBLISHED_LIMITS, strict=True):
         assert 0 < usado < publicado, f"{usado} debería estar por debajo de {publicado}"
+
+
+def _con_parche(db, tmp_path, patch):
+    """Copia la base sintética cambiándole el parche, para probar el cambio de parche."""
+    path = tmp_path / f"stats-{patch}.sqlite"
+    disk = connect(path)
+    db.backup(disk)
+    with disk:
+        for tabla in ("match", "champion_stat", "prior"):
+            disk.execute(f"UPDATE {tabla} SET patch = ?", (patch,))
+    disk.close()
+    return path
+
+
+def test_usa_el_parche_anterior_cuando_el_nuevo_no_tiene_datos(db, static, tmp_path):
+    """Al entrar un parche nuevo la base queda vacía por días: mejor el anterior que nada."""
+    path = _con_parche(db, tmp_path, "16.23")
+    priors = SqlitePriors(path, min_matches=80, min_pick_rate=0.1)
+
+    assert priors.patches() == ["16.23"]
+    assert priors.patch_to_use("16.23") == "16.23"
+    assert priors.patch_to_use("16.24") == "16.23"   # un parche atrás: se acepta
+    assert priors.patch_to_use("16.26") is None      # tres atrás: ya no
+    assert priors.patch_to_use("16.22") is None      # no se usa un parche futuro
+
+    res = priors.for_champion("16.24.1", "Jinx", set())
+    assert res is not None and res.patch == "16.23"
+    assert all("parche 16.23" in r for r in res.reasons.values())  # se dice de dónde salió
+
+    actual = priors.for_champion("16.23.1", "Jinx", set())
+    assert actual is not None and actual.patch == "16.23"
+    assert not any("parche" in r for r in actual.reasons.values())  # si es el actual, no se aclara
+
+
+def test_health_no_miente_sobre_el_parche(db, static, tmp_path):
+    path = _con_parche(db, tmp_path, "16.23")
+    priors = SqlitePriors(path, min_matches=80)
+    assert priors.available is True            # la base tiene datos...
+    assert priors.has_data_for("16.23.1") is True
+    assert priors.has_data_for("16.24.1") is True   # ...y el anterior sirve
+    assert priors.has_data_for("17.01.1") is False  # otra temporada: no

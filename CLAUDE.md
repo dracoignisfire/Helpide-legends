@@ -71,6 +71,8 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - counters: efectos (grievous, anti_shield, stasis, cleanse, anti_crit, …) × intensidad del perfil enemigo;
   efecto repetido ×0.15; dos ítems de penetración % ×0.4.
 - prior: core_builds.json; con /cache/stats.sqlite pasa a ser pick rate + winrate bayesiano (50 %, k=20)
+  Al entrar un parche nuevo la base queda sin datos de ese parche por días: se cae UN parche atrás
+  y la razón lo dice ("· parche 16.23"). `/api/health` reporta `statsPatch` con el que realmente usa.
   y la razón se vuelve el winrate condicionado ("Gana 54 % contra equipos con mucha curación").
   Con ≥200 partidas del campeón el pool lo reemplazan los ítems con pick rate ≥3 %.
 - elegibilidad: ≥40 % del oro del ítem en stats que valora el arquetipo; ítems ≥75 % defensivos solo para primera línea.

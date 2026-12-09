@@ -14,6 +14,18 @@ from ..engine.priors import PriorResult
 from ..engine.profiles import CONDITION_LABELS, CONDITIONS
 from .db import patch_key
 
+
+def _version_key(patch: str) -> tuple[int, ...]:
+    return tuple(int(x) if x.isdigit() else 0 for x in patch.split('.'))
+
+
+def _patch_distance(a: str, b: str) -> int:
+    """Cuantos parches menores separan a de b (asume la numeracion temporada.parche de Riot)."""
+    ka, kb = _version_key(a), _version_key(b)
+    if ka[:1] != kb[:1]:  # cambio de temporada: se trata como lejano
+        return 99
+    return abs(kb[1] - ka[1]) if len(ka) > 1 and len(kb) > 1 else 99
+
 log = logging.getLogger(__name__)
 
 # Winrate bayesiano: se parte de 50 % con el peso de k partidas, para que 3 victorias de 3 no den 100 %.
@@ -25,6 +37,9 @@ MIN_COND_PICKS = 50
 FULL_PICK_RATE = 0.5
 # Una ventaja de 5 puntos de winrate es el maximo que mueve el peso.
 EDGE_SCALE = 0.05
+# Al entrar un parche nuevo la base queda sin datos de ese parche por dias. Antes que quedarse
+# sin priors se usa el parche anterior, pero UNO solo y diciendolo en la razon.
+MAX_PATCHES_BACK = 1
 
 
 def bayesian_winrate(wins: int, picks: int, k: int = BAYES_K, prior: float = BAYES_PRIOR) -> float:
@@ -119,6 +134,34 @@ class SqlitePriors:
         conn.row_factory = sqlite3.Row
         return conn
 
+    def patches(self) -> list[str]:
+        """Parches con priors calculados, del mas nuevo al mas viejo."""
+        self._refresh()
+        if not self.path.exists():
+            return []
+        try:
+            with self._connect() as conn:
+                rows = conn.execute("SELECT DISTINCT patch FROM prior").fetchall()
+        except sqlite3.Error:
+            return []
+        return sorted((r["patch"] for r in rows), key=_version_key, reverse=True)
+
+    def patch_to_use(self, patch: str) -> str | None:
+        """El parche pedido, o el anterior mas cercano si ese todavia no tiene datos."""
+        disponibles = self.patches()
+        if patch in disponibles:
+            return patch
+        objetivo = _version_key(patch)
+        anteriores = [p for p in disponibles if _version_key(p) < objetivo]
+        if not anteriores:
+            return None
+        # Solo se retrocede un parche: mas atras los items ya cambiaron demasiado.
+        return anteriores[0] if _patch_distance(anteriores[0], patch) <= MAX_PATCHES_BACK else None
+
+    def has_data_for(self, version: str) -> bool:
+        """Para /api/health: decir la verdad sobre el parche en curso, no solo si la base existe."""
+        return self.patch_to_use(patch_key(version)) is not None
+
     def champion(self, patch: str, champion: str) -> ChampionPriors | None:
         self._refresh()
         key = (patch, champion)
@@ -161,11 +204,17 @@ class SqlitePriors:
 
     # --- engine.priors.Priors ---
     def for_champion(self, version: str, champion: str, enemy_conditions: set[str]) -> PriorResult | None:
-        cp = self.champion(patch_key(version), champion)
+        pedido = patch_key(version)
+        usado = self.patch_to_use(pedido)
+        if usado is None:
+            return None
+        cp = self.champion(usado, champion)
         if cp is None:
             return None
+        viejo = f" · parche {usado}" if usado != pedido else ""
         return PriorResult(
             weights={i.item: i.weight for i in cp.items.values() if i.weight > 0},
-            reasons={i.item: i.reason(enemy_conditions) for i in cp.items.values()},
+            reasons={i.item: i.reason(enemy_conditions) + viejo for i in cp.items.values()},
             pool_ids=cp.pool_ids(self.min_pick_rate) if cp.matches >= self.min_matches else None,
+            patch=usado,
         )
