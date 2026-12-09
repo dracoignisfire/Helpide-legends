@@ -48,6 +48,11 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
   db.py (/cache/stats.sqlite), crawler.py (semilla por Riot ID → BFS por participantes),
   aggregate.py (priors por parche/campeón/ítem y condicionados al perfil enemigo),
   priors.py (SqlitePriors), backtest.py.
+- backend/app/history.py — /cache/games.sqlite: TUS partidas observadas en vivo (compras,
+  participantes, objetivo elegido, resultado). Separado de stats.sqlite a propósito: esa base la
+  puede volver a bajar el crawler, esta no se recupera. El id es el `gameId` de la LCU, que es el
+  mismo de Match-V5; sin LCU se sintetiza con la hora. El win/loss lo completa el historial del
+  propio cliente (`/lol-match-history/...`), consultado fuera de partida cada 30 s.
 - backend/data/*.json — overrides editables + catálogo de aumentos (reiniciar backend tras editarlos).
 - frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
 - bridge/bridge.py — plan B nativo que envía snapshots a POST /api/ingest.
@@ -55,7 +60,8 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
 ## Estados
 waiting → champ_select (aliados + banca; enemigos desconocidos → build base) → loading → in_game → waiting.
 manual = equipos ingresados a mano (sin partida).
-El histórico se limpia al salir de in_game y marca `fromStart: false` si la primera observación
+El histórico en memoria se limpia al salir de in_game, pero antes ya quedó guardado en
+games.sqlite (se escribe en cada compra nueva). Marca `fromStart: false` si la primera observación
 llegó después de 90 s de partida (backend reiniciado a mitad): así no finge un histórico completo.
 
 ## Motor
@@ -82,6 +88,7 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
   (los comandos de stats van en el servicio `crawler`: el backend no recibe la clave a propósito)
 - docker compose logs -f backend
 - curl http://localhost:8000/api/debug/items   (auditar ítems tras cada parche)
+- curl http://localhost:8000/api/games          (últimas partidas guardadas; /api/games/<id> el detalle)
 - cd frontend && npm install && npm run dev   (UI en :5173 con proxy a :8000)
 - ruff check . && (cd backend && mypy)        (lint y tipos; necesita backend/requirements-dev.txt)
 - cd frontend && npm run lint                 (ESLint con tipos)

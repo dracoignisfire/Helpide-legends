@@ -34,6 +34,7 @@ class Match:
     enemies: list[Player] = field(default_factory=list)
     bench: list[str] = field(default_factory=list)
     game_time: float = 0.0
+    game_id: str | None = None  # gameId de la LCU: el mismo de Match-V5
 
     @property
     def is_aram(self) -> bool:
@@ -67,7 +68,8 @@ def _from_live(raw: RawSnapshot, live: dict, players: list, static: StaticData) 
     game = live.get("gameData") or {}
     return Match(
         phase="in_game", game_mode=game.get("gameMode") or raw.lcu_game_mode, queue_id=raw.lcu_queue_id,
-        map_id=game.get("mapNumber"), me=_player(me_raw, static) if me_raw else None,
+        map_id=game.get("mapNumber"), game_id=str(raw.lcu_game_id) if raw.lcu_game_id else None,
+        me=_player(me_raw, static) if me_raw else None,
         allies=[_player(p, static) for p in players if p.get("team") == my_team and p is not me_raw],
         enemies=[_player(p, static) for p in players if p.get("team") != my_team],
         game_time=float(game.get("gameTime") or 0.0),

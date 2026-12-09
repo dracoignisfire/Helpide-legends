@@ -15,6 +15,7 @@ from . import llm
 from .config import settings
 from .engine.augments import Offered, load_catalog, tag_vocabulary
 from .engine.match import Match, Player
+from .history import History
 from .live.hub import Hub
 from .live.sources import PushSource, RawSnapshot, make_source
 from .static_data import load_static_data
@@ -35,8 +36,10 @@ async def lifespan(app: FastAPI):
         log.info("Priors de la fase 2 desde %s", settings.stats_db_path)
     else:
         log.info("Sin priors en %s: salen de data/core_builds.json (fase 1)", settings.stats_db_path)
+    history = History(settings.history_db_path)
+    app.state.history = history
     source = make_source(settings)
-    app.state.hub = Hub(static, source, settings.poll_interval, priors)
+    app.state.hub = Hub(static, source, settings.poll_interval, priors, history)
     task = asyncio.create_task(app.state.hub.run())
     try:
         yield
@@ -45,6 +48,7 @@ async def lifespan(app: FastAPI):
         with contextlib.suppress(asyncio.CancelledError):
             await task
         await source.aclose()
+        history.close()
 
 
 app = FastAPI(title="ARAM Counter Builder", lifespan=lifespan)
@@ -164,6 +168,22 @@ async def explain() -> dict[str, str]:
         return {"text": await llm.explain(hub().state)}
     except Exception as exc:
         raise HTTPException(502, f"Ollama no respondió: {exc}") from exc
+
+
+@app.get("/api/games")
+async def games(limit: int = 30) -> list[dict[str, Any]]:
+    """Las últimas partidas guardadas (más recientes primero)."""
+    history: History = app.state.history
+    return history.games(max(1, min(limit, 200)))
+
+
+@app.get("/api/games/{game_id}")
+async def game(game_id: str) -> dict[str, Any]:
+    history: History = app.state.history
+    data = history.describe(game_id, hub().static)
+    if data is None:
+        raise HTTPException(404, f"No tengo guardada la partida {game_id}")
+    return data
 
 
 @app.get("/api/debug/items")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 from ..engine.augments import Offered
@@ -10,16 +11,19 @@ from ..engine.match import Match, match_from_raw
 from ..engine.priors import Priors
 from ..engine.recommender import build_state
 from ..engine.timeline import Timeline
+from ..history import GameKey, History
 from ..static_data import StaticData
+from .sources import RawSnapshot
 
 log = logging.getLogger(__name__)
 
 
 class Hub:
     def __init__(self, static: StaticData, source: Any, interval: float,
-                 priors: Priors | None = None) -> None:
+                 priors: Priors | None = None, history: History | None = None) -> None:
         self.static, self.source, self.interval = static, source, interval
         self.priors = priors
+        self.history = history
         self.mode: str | None = None
         self.augments: list[Offered] = []
         self.manual: Match | None = None
@@ -36,6 +40,7 @@ class Hub:
             try:
                 raw = await self.source.fetch()
                 await self.update(match_from_raw(raw, self.static))
+                self._backfill_results(raw)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -54,6 +59,8 @@ class Hub:
             self._phase = match.phase
             # El historico se actualiza siempre, aunque la firma no cambie: el reloj corre.
             nuevas_compras = self.timeline.observe(match)
+            if nuevas_compras:
+                self._persist(match)
             sig = (match.signature(), self.mode, tuple(self.augments))
             if sig == self._sig and not force and not nuevas_compras:
                 return
@@ -62,9 +69,33 @@ class Hub:
                                      self.timeline)
         await self.broadcast()
 
+    def _persist(self, match: Match) -> None:
+        """Guarda la partida en curso. Sin gameId de la LCU se sintetiza uno con la hora."""
+        if self.history is None or match.phase != "in_game":
+            return
+        gid = match.game_id or f"t{int(time.time()) - int(match.game_time)}"
+        participantes = [(p.pid or f"{side}:{p.key}", p.key, side)
+                         for side, players in (("me", [match.me] if match.me else []),
+                                               ("ally", match.allies), ("enemy", match.enemies))
+                         for p in players]
+        key = GameKey(id=gid, queue=match.queue_id, game_mode=match.game_mode,
+                      my_champion=match.me.key if match.me else None,
+                      my_pid=match.me.pid if match.me else None, mode_chosen=self.mode)
+        self.history.save(key, self.timeline, participantes)
+
+    def _backfill_results(self, raw: RawSnapshot) -> None:
+        """Completa el win/loss con el historial del propio cliente."""
+        if self.history is None or not raw.lcu_results:
+            return
+        resultados = {str(gid): bool(win) for gid, win in raw.lcu_results
+                      if isinstance(gid, int) and isinstance(win, bool)}
+        if n := self.history.set_results(resultados):
+            log.info("Resultado completado en %d partida(s) del historial", n)
+
     async def set_mode(self, mode: str) -> None:
         self.mode = mode
         await self.update(self.match, force=True)
+        self._persist(self.match)  # el objetivo elegido es parte del registro de la partida
 
     async def set_augments(self, offered: list[Offered]) -> None:
         self.augments = offered

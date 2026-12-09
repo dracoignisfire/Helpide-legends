@@ -49,6 +49,23 @@ export interface TimelineEvent {
 }
 export interface GameTimeline { fromStart: boolean; events: TimelineEvent[]; }
 
+/** Una partida guardada, como la lista /api/games. */
+export interface GameSummary {
+  id: string; queue: number | null; gameMode: string | null; myChampion: string | null;
+  modeChosen: Mode | null; fromStart: boolean; startedAt: number;
+  win: boolean | null; purchases: number;
+}
+
+/** Una partida guardada con su detalle, como la devuelve /api/games/{id}. */
+export interface SavedGame extends Omit<GameSummary, "purchases"> {
+  myPid: string | null;
+  participants: { pid: string; champion: string; side: TimelineEvent["side"] }[];
+  purchases: {
+    at: number; pid: string; champion: string; side: TimelineEvent["side"];
+    item: number; itemName: string; itemImage: string; isComponent: boolean; championName: string;
+  }[];
+}
+
 export interface AugmentPick { name: string; tags: string[]; score: number; reasons: string[]; pick: boolean; }
 export interface AugmentTag { tag: string; label: string; }
 export interface AugmentsMeta { tags: AugmentTag[]; catalog: { name: string; tags: string[] }[]; }

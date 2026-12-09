@@ -43,5 +43,10 @@ class Settings:
     def stats_db_path(self) -> str:
         return self.stats_db or str(Path(self.cache_dir) / "stats.sqlite")
 
+    @property
+    def history_db_path(self) -> str:
+        """Separado de stats.sqlite: esas partidas se pueden volver a bajar, estas no."""
+        return str(Path(self.cache_dir) / "games.sqlite")
+
 
 settings = Settings()

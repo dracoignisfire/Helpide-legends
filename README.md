@@ -20,6 +20,8 @@ Te dice qué build armar en ARAM según si quieres **aguantar** o **hacer daño*
 - **Histórico de compras**: en qué minuto compró cada cosa cada uno de los 10 jugadores, con
   filtro por bando, para revisar en qué orden se armaron las builds. Se arma mirando la partida
   a ~1 Hz, así que hay que tener la app abierta desde el inicio; si no, lo avisa.
+  Las partidas quedan guardadas en `games.sqlite` y el selector te deja abrir las últimas 30,
+  con el campeón, el modo y si ganaste. El resultado lo completa el cliente al terminar.
 - **Aumentos de Mayhem**: Riot no los publica por API, así que el panel te deja escribir los 3 que te
   ofrecen y marcar qué hacen; los rankea con las mismas reglas. Si anotas el aumento en
   `backend/data/mayhem_augments.json` ya no tienes que marcar sus etiquetas otra vez.
