@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useLiveState } from "./useLiveState";
 import type { AppState, Mode } from "./types";
 import {
-  AugmentPanel, BenchRanking, BuildCard, ChampList, ItemIcon, ItemRecipe, ManualPanel, ModeSelector,
-  ProfileBars, PurchaseReview, TimelinePanel,
+  AugmentPanel, BenchRanking, BuildCard, ChampList, ItemEvaluator, ItemIcon, ItemRecipe, ManualPanel,
+  ModeSelector, ProfileBars, PurchaseReview, TimelinePanel,
 } from "./components";
 
 const STATUS_LABEL: Record<AppState["status"], string> = {
@@ -39,18 +39,22 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <h1>ARAM Counter</h1>
-        <span className={`dot ${connected ? "ok" : "off"}`} title={connected ? "Conectado" : "Desconectado"} />
-        <span className="muted">{state ? STATUS_LABEL[state.status] : "Conectando…"}</span>
-        {state?.isMayhem && <span className="badge">Mayhem</span>}
+        <span className="status">
+          <span className={`dot ${connected ? "ok" : "off"}`} />
+          {state ? STATUS_LABEL[state.status] : "Conectando…"}
+        </span>
+        {state?.isMayhem && <span className="tag gold">Mayhem</span>}
         <span className="spacer" />
         {rec && (
-          <span className="muted" title={rec.statsPool
+          <span className="tag" title={rec.statsPool
             ? "El pool de ítems sale de partidas reales"
             : "Priors de data/core_builds.json"}>
-            {rec.priorsSource === "stats" ? "📊 partidas reales" : "📐 reglas"}
+            {rec.priorsSource === "stats"
+              ? `📊 partidas reales${rec.priorsPatch ? ` · ${rec.priorsPatch}` : ""}`
+              : "📐 reglas"}
           </span>
         )}
-        {state?.patch && <span className="muted">Parche {state.patch}</span>}
+        {state?.patch && <span className="tag">Parche {state.patch}</span>}
       </header>
 
       {state?.message && <div className="notice">{state.message}</div>}
@@ -70,10 +74,10 @@ export default function App() {
               <ProfileBars profile={rec.allyProfile} compact />
             </div>
             <div className="card">
-              <h2>Enemigos</h2>
+              <h2>Enemigos <span className="muted small">{rec.knownEnemies} conocidos</span></h2>
               {state.enemies.length
                 ? <ChampList champs={state.enemies} />
-                : <p className="muted">Se conocen al cargar la partida.</p>}
+                : <p className="muted small">Se conocen al cargar la partida.</p>}
               <ProfileBars profile={rec.enemyProfile} />
             </div>
             <BenchRanking rows={state.benchRanking} />
@@ -81,19 +85,23 @@ export default function App() {
 
           <section className="col">
             {state.isMayhem && <AugmentPanel ranked={state.augments} />}
-            {rec.nextItem && state.status === "in_game" && (
-              <div className="card highlight">
-                <h2>Próximo ítem</h2>
-                <div className="row">
-                  <ItemIcon item={rec.nextItem} size={56} />
-                  <div className="grow">
-                    <strong>{rec.nextItem.name}</strong>
-                    <ul className="reasons">{rec.nextItem.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-                    <ItemRecipe parts={rec.nextItem.recipe} />
+            <div className="pair">
+              {rec.nextItem && state.status === "in_game" && (
+                <div className="card highlight">
+                  <h2>Próximo ítem</h2>
+                  <div className="hero">
+                    <ItemIcon item={rec.nextItem} size={64} />
+                    <div className="grow">
+                      <strong>{rec.nextItem.name}</strong>
+                      <span className="gold small">{rec.nextItem.gold.toLocaleString("es-CO")} de oro</span>
+                      <ul className="reasons">{rec.nextItem.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                      <ItemRecipe parts={rec.nextItem.recipe} />
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+              <ItemEvaluator />
+            </div>
             <PurchaseReview purchases={rec.purchases} />
             {rec.builds.map((b) => <BuildCard key={b.title} build={b} />)}
             {rec.situational.length > 0 && (
@@ -123,8 +131,10 @@ export default function App() {
         </main>
       )}
 
-      {state && <TimelinePanel timeline={state.timeline} />}
-      <ManualPanel active={state?.status === "manual"} />
+      <div className="stack">
+        {state && <TimelinePanel timeline={state.timeline} />}
+        <ManualPanel active={state?.status === "manual"} />
+      </div>
     </div>
   );
 }

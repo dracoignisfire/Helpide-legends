@@ -33,15 +33,21 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
   mezcla AD/AP, control, poke/sustento, multiplicadores de ARAM). Tu pick actual va al final como referencia.
 - backend/app/engine/augments.py — aumentos de Mayhem por etiquetas (TAG_LABELS). Sin API oficial: el panel
   pide nombre + etiquetas y data/mayhem_augments.json es el catálogo que el usuario va llenando.
-- backend/app/engine/review.py — veredicto de los ítems YA comprados. El armado greedy los fija
-  primero, así que una compra mala igual sale en la Opción A: esto la mide aparte por su POSICIÓN
-  en el ranking del motor (comparar contra el ítem #1 haría que todo lo que no sea el mejor
-  parezca malo). Si no pasa la elegibilidad del arquetipo, es "mejorable" sin más.
+- backend/app/engine/review.py — veredicto de ítems, comprados y por comprar. El armado greedy
+  fija los comprados primero, así que una compra mala igual sale en la Opción A: esto la mide
+  aparte por su POSICIÓN en el ranking del motor (comparar contra el ítem #1 haría que todo lo
+  que no sea el mejor parezca malo). `judge()` es el único camino: lo usan `review_purchases`
+  (lo ya comprado) y `evaluate_item` (POST /api/evaluate, antes de comprar), porque si fueran dos
+  caminos el veredicto cambiaría al comprar el ítem. Las botas se comparan contra botas.
+  Fuera del pool = "mejorable", diciendo por qué: la regla del arquetipo, o que nadie lo compra
+  en ese campeón si el pool sale de datos.
 - backend/app/engine/timeline.py — histórico de compras de la partida. El Live Client solo dice
   qué tiene cada uno AHORA, así que el hub observa a ~1 Hz y anota la primera vez que ve cada
   ítem. Lleva CONTEO por ítem, no un set: un jugador puede llevar dos componentes iguales y puede
   recomprar uno tras combinarlo. Se indexa por `pid` (riotId), nunca por campeón.
 - backend/app/engine/recommender.py — sugerencia de modo, opciones A/B/otro modo, situacionales, JSON de estado.
+  `Situation` arma el Context una sola vez y la comparten la build y el evaluador: si cada uno
+  armara el suyo, el veredicto de un ítem podría no coincidir con la build de la misma pantalla.
 - backend/app/engine/priors.py — contrato (Protocol) de priors: el motor no sabe si vienen de
   core_builds.json o de SQLite, así que sigue siendo testeable sin red ni base.
 - backend/app/stats/ — fase 2. riot.py (token bucket 20/s + 100/2 min, backoff con Retry-After),
@@ -55,6 +61,9 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
   propio cliente (`/lol-match-history/...`), consultado fuera de partida cada 30 s.
 - backend/data/*.json — overrides editables + catálogo de aumentos (reiniciar backend tras editarlos).
 - frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
+  styles.css define los tokens (color, radio, sombra) en :root: el color va ahí, no suelto
+  en las reglas. Dos columnas (equipos | build) que colapsan a una en <=1040px, y el
+  evaluador de ítems al lado del próximo ítem.
 - bridge/bridge.py — plan B nativo que envía snapshots a POST /api/ingest.
 
 ## Estados
@@ -91,6 +100,9 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - docker compose logs -f backend
 - curl http://localhost:8000/api/debug/items   (auditar ítems tras cada parche)
 - curl http://localhost:8000/api/games          (últimas partidas guardadas; /api/games/<id> el detalle)
+- curl -X POST http://localhost:8000/api/evaluate -H 'Content-Type: application/json' -d '{"item":"rabadon"}'
+  (veredicto antes de comprar; nombre parcial y sin tildes. `mode` opcional para preguntar por el
+  otro objetivo. Varios calces → kind "choices"; un componente → kind "component")
 - cd frontend && npm install && npm run dev   (UI en :5173 con proxy a :8000)
 - ruff check . && (cd backend && mypy)        (lint y tipos; necesita backend/requirements-dev.txt)
 - cd frontend && npm run lint                 (ESLint con tipos)
@@ -99,6 +111,8 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - Python 3.12 tipado, dataclasses; dependencias: fastapi, uvicorn, httpx, pydantic, pytest. No añadir otras sin motivo.
 - Textos de UI en español. Claves de campeón = id de Data Dragon (MonkeyKing, KogMaw, Velkoz…).
 - Overrides de ítems por nombre EXACTO en inglés; nunca hardcodear IDs de ítems (cambian entre temporadas).
+- `_norm` (static_data) quita tildes antes de comparar: el jugador escribe "pocion" y "rabadon".
+  `item_id` = pool del motor, `ref_id` = todo lo comprable, `search_items` = por pedazo del nombre.
 - Todo cambio en profiles/scoring lleva test con datos sintéticos (sin red).
 - Ruff (ruff.toml en la raíz, cubre backend/ y bridge/) y mypy (backend/pyproject.toml) deben pasar;
   ESLint del frontend usa reglas con tipos, así que `response.json()` hay que tiparlo a mano.

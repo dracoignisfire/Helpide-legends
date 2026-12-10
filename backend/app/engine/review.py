@@ -1,14 +1,29 @@
-"""Juzga los items que YA compraste contra lo que el motor habria elegido.
+"""Juzga items: los que YA compraste y los que estas PENSANDO comprar.
 
 El armado greedy fija tus items primero, asi que una compra "mala" igual aparece en la Opcion A.
 Esto la mide aparte: cuanto puntua, contra que la compara, y el motivo concreto de por que
 flojea. No es una regla nueva, es la misma puntuacion mirada de otra forma.
+
+Comprado y por comprar pasan por el MISMO `judge()`: si fueran dos caminos distintos, el
+veredicto de antes de comprar no coincidiria con el de despues, que es justo lo que haria
+inutil al consejo.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from ..static_data import Item
 from .profiles import ARCHETYPE_LABELS, FRONTLINE, GOLD_VALUE, stat_gold
-from .scoring import DEFENSE_STATS, EXCLUSIVE_STATS, BuildState, Context, is_defensive, score_item
+from .scoring import (
+    DEFENSE_STATS,
+    EXCLUSIVE_STATS,
+    MODE_LABELS,
+    BuildState,
+    Context,
+    Pick,
+    is_defensive,
+    score_item,
+)
 
 # El veredicto es la POSICION del item en el ranking del motor, no su distancia al item #1:
 # comparar contra el mejor hace que todo lo que no sea la primera opcion parezca malo, y entonces
@@ -16,6 +31,9 @@ from .scoring import DEFENSE_STATS, EXCLUSIVE_STATS, BuildState, Context, is_def
 GOOD_RANK = 5    # cabe en los 5 huecos de la build
 OK_SHARE = 0.35  # "en la conversacion" = primer tercio del pool (relativo, porque el pool varia
                  # mucho entre arquetipos: un mago elegible ~36 items, un tanque muchos menos)
+# Las botas se comparan solo contra botas (5-7 opciones): con los umbrales del pool general
+# cualquier bota saldria "buena".
+BOOTS_GOOD, BOOTS_OK = 1, 2
 # Debajo de esto el ítem casi no aporta stats que el arquetipo aproveche.
 LOW_FIT = 0.4
 
@@ -49,50 +67,130 @@ def _warnings(item: Item, ctx: Context, others: list[Item], counter: float) -> l
     return out
 
 
+@dataclass
+class Verdict:
+    """Un item puntuado como juicio: en que puesto quedo y contra que se comparo."""
+
+    pick: Pick
+    rank: int
+    pool: int
+    offered: bool  # el motor lo tiene en su pool de candidatos
+    verdict: str   # buena | ok | mejorable
+    alternative: Pick | None
+    warnings: list[str]
+
+
+def pool_for(ctx: Context, item: Item, pool: list[Item]) -> list[Item]:
+    """Las botas se comparan contra botas; el resto contra el pool del motor.
+
+    `candidates()` no devuelve botas, asi que sin esto una bota se mediria contra items de 3000
+    de oro y siempre saldria ultima.
+    """
+    if item.is_boots:
+        return [it for it in ctx.static.items.values() if it.is_boots]
+    return pool
+
+
+def judge(ctx: Context, item: Item, others: list[Item], pool: list[Item]) -> Verdict:
+    """Puntua `item` con `others` ya en la build y lo ordena contra el resto del pool.
+
+    Todo se puntua en el MISMO contexto (con los otros items que ya tenes) para que la
+    comparacion sea justa: asi los efectos repetidos y la penetracion que se pisa cuentan.
+    """
+    bs = BuildState()
+    for o in others:
+        bs.add(o)
+    ajenos = {o.id for o in others}
+    rivales = [score_item(it, ctx, bs) for it in pool if it.id not in ajenos and it.id != item.id]
+    mio = score_item(item, ctx, bs)
+    ofrecido = item.is_boots or any(it.id == item.id for it in pool)
+    ranking = sorted([*rivales, mio] if ofrecido else rivales, key=lambda p: -p.score)
+    total = len(ranking) if ofrecido else len(ranking) + 1
+    rank = ranking.index(mio) + 1 if ofrecido else total
+    mejor = next((p for p in ranking if p.item.id != item.id), None)
+    if not ofrecido:
+        # No pasa el filtro de elegibilidad del arquetipo: el motor no lo ofreceria nunca.
+        veredicto = "mejorable"
+    else:
+        bueno, aceptable = ((BOOTS_GOOD, BOOTS_OK) if item.is_boots
+                            else (GOOD_RANK, max(GOOD_RANK, round(total * OK_SHARE))))
+        veredicto = "buena" if rank <= bueno else "ok" if rank <= aceptable else "mejorable"
+    return Verdict(pick=mio, rank=rank, pool=total, offered=ofrecido, verdict=veredicto,
+                   alternative=mejor if veredicto != "buena" else None,
+                   warnings=_warnings(item, ctx, others, mio.counter))
+
+
+def _alt_out(pick: Pick | None) -> dict | None:
+    if pick is None:
+        return None
+    return {"id": pick.item.id, "name": pick.item.name, "image": pick.item.image,
+            "score": round(pick.score, 2), "reasons": pick.reasons}
+
+
+def _base_out(v: Verdict, label: str) -> dict:
+    it = v.pick.item
+    return {"id": it.id, "name": it.name, "image": it.image, "gold": it.gold,
+            "score": round(v.pick.score, 2), "rank": v.rank, "pool": v.pool,
+            "verdict": v.verdict, "label": label, "reasons": v.pick.reasons,
+            "warnings": v.warnings, "alternative": _alt_out(v.alternative)}
+
+
+def _donde(item: Item) -> str:
+    return "entre las botas" if item.is_boots else "para tu campeón"
+
+
+def _por_que_fuera(ctx: Context) -> str:
+    """Por qué el ítem no está en el pool: la regla de elegibilidad o los datos del parche.
+
+    Importa decir cuál: si el pool sale de partidas reales, el motivo no es que el ítem no
+    encaje con el arquetipo (puede encajar perfecto), es que nadie lo compra en ese campeón.
+    """
+    if ctx.pool_ids is not None:
+        return "casi nadie lo compra en tu campeón (no sale en los datos del parche)"
+    return f"no encaja con lo que aprovecha un {ARCHETYPE_LABELS[ctx.archetype]}"
+
+
+def _bought_label(v: Verdict, ctx: Context) -> str:
+    if not v.offered:
+        return f"El motor no lo ofrecería: {_por_que_fuera(ctx)}"
+    if v.verdict == "buena":
+        return f"Buena compra: el motor la tiene {v.rank}.ª de {v.pool} {_donde(v.pick.item)}"
+    if v.verdict == "ok":
+        return f"Sirve: va {v.rank}.ª de {v.pool}, no es lo primero que elegiría"
+    return f"Va {v.rank}.ª de {v.pool} {_donde(v.pick.item)} contra este equipo"
+
+
+def _planned_label(v: Verdict, ctx: Context) -> str:
+    if not v.offered:
+        return f"No lo compres: {_por_que_fuera(ctx)}"
+    if v.verdict == "buena":
+        return f"Cómpralo: es la {v.rank}.ª mejor opción de {v.pool} {_donde(v.pick.item)}"
+    if v.verdict == "ok":
+        return f"Se puede: va {v.rank}.ª de {v.pool}, hay mejores pero no es un error"
+    return f"Mejor no: va {v.rank}.ª de {v.pool} {_donde(v.pick.item)} contra este equipo"
+
+
 def review_purchases(ctx: Context, owned: list[Item], pool: list[Item]) -> list[dict]:
     """Un veredicto por cada ítem comprado, con la alternativa que el motor preferiría."""
-    if not owned:
-        return []
-    owned_ids = {i.id for i in owned}
     out = []
     for item in owned:
         otros = [o for o in owned if o.id != item.id]
-        bs = BuildState()
-        for o in otros:
-            bs.add(o)
-        # Se puntua todo el pool en el MISMO contexto (con los otros items que ya tenes), para que
-        # la comparacion sea justa: asi los efectos repetidos y la penetracion que se pisa cuentan.
-        ranking = [score_item(it, ctx, bs) for it in pool if it.id not in owned_ids or it.id == item.id]
-        ranking.sort(key=lambda p: -p.score)
-        pick = next((p for p in ranking if p.item.id == item.id), None)
-        mejor = next((p for p in ranking if p.item.id not in owned_ids), None)
-        if pick is None:
-            # No pasa el filtro de elegibilidad del arquetipo: el motor no lo ofreceria nunca.
-            pick = score_item(item, ctx, bs)
-            rank, total = len(ranking) + 1, len(ranking) + 1
-            verdict = "mejorable"
-            label = f"El motor no lo ofrecería a un {ARCHETYPE_LABELS[ctx.archetype]}"
-        else:
-            rank, total = ranking.index(pick) + 1, len(ranking)
-            ok_hasta = max(GOOD_RANK, round(total * OK_SHARE))
-            if rank <= GOOD_RANK:
-                verdict = "buena"
-                label = f"Buena compra: el motor la tiene {rank}.ª de {total} para tu campeón"
-            elif rank <= ok_hasta:
-                verdict = "ok"
-                label = f"Sirve: va {rank}.ª de {total}, no es lo primero que elegiría"
-            else:
-                verdict = "mejorable"
-                label = f"Va {rank}.ª de {total} para tu campeón contra este equipo"
-        out.append({
-            "id": item.id, "name": item.name, "image": item.image, "gold": item.gold,
-            "score": round(pick.score, 2), "rank": rank, "pool": total,
-            "verdict": verdict, "label": label, "reasons": pick.reasons,
-            "warnings": _warnings(item, ctx, otros, pick.counter),
-            "alternative": ({"id": mejor.item.id, "name": mejor.item.name, "image": mejor.item.image,
-                             "score": round(mejor.score, 2), "reasons": mejor.reasons}
-                            if mejor is not None and verdict != "buena" else None),
-        })
+        v = judge(ctx, item, otros, pool_for(ctx, item, pool))
+        out.append(_base_out(v, _bought_label(v, ctx)))
     orden = {"mejorable": 0, "ok": 1, "buena": 2}
     out.sort(key=lambda r: orden.get(str(r["verdict"]), 9))  # lo peor primero: es lo accionable
     return out
+
+
+def evaluate_item(ctx: Context, item: Item, owned: list[Item], pool: list[Item]) -> dict:
+    """Veredicto de un ítem que el jugador está PENSANDO comprar.
+
+    Si ya lo tiene, se juzga sin contarlo dos veces (sale de `owned`): asi la respuesta es la
+    misma antes y despues de comprarlo.
+    """
+    otros = [o for o in owned if o.id != item.id]
+    v = judge(ctx, item, otros, pool_for(ctx, item, pool))
+    return {**_base_out(v, _planned_label(v, ctx)),
+            "owned": any(o.id == item.id for o in owned),
+            "mode": ctx.mode, "modeLabel": MODE_LABELS[ctx.mode],
+            "archetypeLabel": ARCHETYPE_LABELS[ctx.archetype]}

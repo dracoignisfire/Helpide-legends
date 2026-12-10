@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -65,7 +66,13 @@ ARAM_FIELDS = {"aramDamageDealt": "dmg_dealt", "aramDamageTaken": "dmg_taken",
 
 
 def _norm(value: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", value.lower())
+    """Nombre comparable: sin tildes, sin mayusculas y sin signos.
+
+    Las tildes se descomponen primero porque si no "Poción" quedaria "pocin" y nadie escribe eso:
+    el jugador teclea "pocion" y tiene que encontrarla.
+    """
+    plano = unicodedata.normalize("NFD", value.lower())
+    return re.sub(r"[^a-z0-9]", "", "".join(c for c in plano if not unicodedata.combining(c)))
 
 
 @dataclass
@@ -136,6 +143,10 @@ class StaticData:
         for it in self.items.values():
             self._item_by_name.setdefault(_norm(it.name_en), it.id)
             self._item_by_name.setdefault(_norm(it.name), it.id)
+        # Los refs solo traen el nombre localizado (Data Dragon no da los dos en la misma copia).
+        self._ref_by_name: dict[str, int] = {}
+        for ref in self.refs.values():
+            self._ref_by_name.setdefault(_norm(ref.name), ref.id)
 
     def champion_key(self, value: Any) -> str | None:
         if value is None or value == "":
@@ -152,6 +163,39 @@ class StaticData:
 
     def item_id(self, name: str) -> int | None:
         return self._item_by_name.get(_norm(name))
+
+    def ref_id(self, name: str) -> int | None:
+        """Como item_id pero también encuentra componentes y consumibles (todo lo comprable)."""
+        return self._item_by_name.get(_norm(name)) or self._ref_by_name.get(_norm(name))
+
+    def search_items(self, text: str) -> list[int]:
+        """Ítems del pool cuyo nombre CONTIENE el texto, ordenados por nombre.
+
+        El jugador escribe "rabadon" o "espinas", no el nombre completo. Solo busca en el pool
+        del motor: para los componentes ya está `ref_id` con el nombre exacto.
+        """
+        q = _norm(text)
+        if len(q) < 3:
+            return []
+        return sorted((it.id for it in self.items.values()
+                       if q in _norm(it.name) or q in _norm(it.name_en)),
+                      key=lambda i: self.items[i].name)
+
+    def builds_into(self, component_id: int) -> list[int]:
+        """Ítems del pool del motor que llevan ese componente en su receta (a cualquier nivel).
+
+        Si el jugador pregunta por una Espada Larga, la respuesta útil no es puntuarla: es
+        decirle en qué se convierte.
+        """
+        def usa(item_id: int, visto: set[int]) -> bool:
+            ref = self.refs.get(item_id)
+            if ref is None or item_id in visto:
+                return False
+            visto.add(item_id)
+            return component_id in ref.components or any(usa(c, visto) for c in ref.components)
+
+        return sorted((i.id for i in self.items.values() if usa(i.id, set())),
+                      key=lambda i: self.items[i].name)
 
 
 def parse_stats(description: str) -> dict[str, float]:

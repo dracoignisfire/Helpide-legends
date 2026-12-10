@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 
-from ..static_data import StaticData
+from ..static_data import Champion, Item, StaticData
 from . import augments as augments_engine
 from .champselect import rank_bench
 from .match import Match, Player
@@ -18,7 +19,7 @@ from .profiles import (
     physical_share,
     team_profile,
 )
-from .review import review_purchases
+from .review import evaluate_item, review_purchases
 from .scoring import MODE_LABELS, Context, Pick, assemble, best_boots, candidates, situational, weights_for
 from .timeline import Timeline
 
@@ -122,26 +123,78 @@ def champ_out(static: StaticData, p: Player, is_me: bool = False) -> dict:
             "archetypeLabel": ARCHETYPE_LABELS[arche], "aram": c.aram, "items": items, "isMe": is_me}
 
 
-def recommend(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
-              mode: str | None = None, priors: Priors | None = None) -> dict:
+@dataclass
+class Situation:
+    """Todo lo necesario para puntuar ítems en esta partida: perfiles, priors y lo que ya llevas.
+
+    La usan `recommend` y el evaluador de /api/evaluate. Si cada uno armara su propio Context,
+    el veredicto de un ítem que estás pensando comprar podría no coincidir con la build que te
+    recomienda la misma pantalla.
+    """
+
+    static: StaticData
+    champ: Champion
+    archetype: str
+    mode: str          # el modo activo (el elegido, o el sugerido si no eligió)
+    suggested: str
+    reason: str
+    enemy: TeamProfile
+    ally: TeamProfile
+    physical: float
+    priors: PriorResult
+    owned_main: list[Item]
+    owned_boots: list[Item]
+
+    def context(self, mode: str | None = None) -> Context:
+        m = mode if mode in MODE_LABELS else self.mode
+        return Context(static=self.static, me=self.champ, archetype=self.archetype, mode=m,
+                       enemy=self.enemy, ally=self.ally,
+                       weights=weights_for(self.archetype, m, self.physical),
+                       priors=self.priors.weights, prior_reasons=self.priors.reasons,
+                       pool_ids=self.priors.pool_ids)
+
+    def other_mode(self) -> str:
+        return "damage" if self.mode == "tank" else "tank"
+
+
+def situation(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
+              mode: str | None = None, priors: Priors | None = None) -> Situation:
     champ = static.champions[me.key]
     arche = archetype_of(champ, static)
     enemy, ally = team_profile(enemies, static), team_profile(allies, static)
     suggested, reason = suggest_mode(arche, allies, static)
-    active = mode if mode in MODE_LABELS else suggested
-    physical = physical_share(champ, static)
     data = priors.for_champion(static.version, champ.key, enemy_conditions(enemy)) if priors else None
     data = data or PriorResult(weights=priors_for(static, champ.key))
     owned = [static.items[i] for i in me.items if i in static.items]
-    owned_boots = [i for i in owned if i.is_boots]
-    owned_main = [i for i in owned if not i.is_boots]
+    return Situation(static=static, champ=champ, archetype=arche,
+                     mode=mode if mode in MODE_LABELS else suggested,
+                     suggested=suggested, reason=reason, enemy=enemy, ally=ally,
+                     physical=physical_share(champ, static), priors=data,
+                     owned_main=[i for i in owned if not i.is_boots],
+                     owned_boots=[i for i in owned if i.is_boots])
 
-    def ctx_for(m: str) -> Context:
-        return Context(static=static, me=champ, archetype=arche, mode=m, enemy=enemy, ally=ally,
-                       weights=weights_for(arche, m, physical), priors=data.weights,
-                       prior_reasons=data.reasons, pool_ids=data.pool_ids)
 
-    ctx = ctx_for(active)
+def evaluate(s: Situation, item: Item) -> dict:
+    """Veredicto de un ítem en el modo activo, y en el otro modo si ahí sería mejor.
+
+    Lo segundo es la respuesta a "¿y si me lo compro igual?": muchas veces el ítem no es malo,
+    es que no encaja con el objetivo que elegiste.
+    """
+    ctx = s.context()
+    out = evaluate_item(ctx, item, s.owned_main + s.owned_boots, candidates(ctx))
+    octx = s.context(s.other_mode())
+    otro = evaluate_item(octx, item, s.owned_main + s.owned_boots, candidates(octx))
+    orden = {"mejorable": 0, "ok": 1, "buena": 2}
+    out["otherMode"] = (otro if orden[str(otro["verdict"])] > orden[str(out["verdict"])] else None)
+    return out
+
+
+def recommend(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
+              mode: str | None = None, priors: Priors | None = None) -> dict:
+    s = situation(static, me, allies, enemies, mode, priors)
+    active, owned_main, owned_boots = s.mode, s.owned_main, s.owned_boots
+    data = s.priors
+    ctx = s.context()
     pool = candidates(ctx)
     main = assemble(ctx, pool, owned_main)
     builds = [build_out(static, f"Opción A · {MODE_LABELS[active]}", best_boots(ctx, owned_boots), main)]
@@ -151,17 +204,17 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
         if {p.item.id for p in variant} != {p.item.id for p in main}:
             builds.append(build_out(static, f"Opción B · {MODE_LABELS[active]} (variante)",
                                     best_boots(ctx, owned_boots), variant))
-    other = "damage" if active == "tank" else "tank"
-    octx = ctx_for(other)
+    other = s.other_mode()
+    octx = s.context(other)
     builds.append(build_out(static, f"Si prefieres {MODE_LABELS[other].lower()}",
                             best_boots(octx, owned_boots), assemble(octx, candidates(octx), owned_main)))
     return {
-        "mode": active, "suggestedMode": suggested, "suggestedReason": reason,
-        "archetype": arche, "archetypeLabel": ARCHETYPE_LABELS[arche], "builds": builds,
+        "mode": active, "suggestedMode": s.suggested, "suggestedReason": s.reason,
+        "archetype": s.archetype, "archetypeLabel": ARCHETYPE_LABELS[s.archetype], "builds": builds,
         "situational": [pick_out(static, p) for p in situational(ctx, pool, main)],
         "purchases": review_purchases(ctx, owned_main, pool),
-        "nextItem": pick_out(static, first_new), "enemyProfile": profile_out(enemy, True),
-        "allyProfile": profile_out(ally, False), "knownEnemies": len(enemies),
+        "nextItem": pick_out(static, first_new), "enemyProfile": profile_out(s.enemy, True),
+        "allyProfile": profile_out(s.ally, False), "knownEnemies": len(enemies),
         # de donde salio el prior, para que la UI pueda decirlo
         "priorsSource": "stats" if data.reasons else "reglas",
         "statsPool": data.pool_ids is not None,

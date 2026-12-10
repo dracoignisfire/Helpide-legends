@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import type {
-  AugmentPick, AugmentsMeta, BenchPick, Build, Champ, Dim, GameSummary, GameTimeline, ItemBrief,
-  ItemPick, Mode, Profile, Purchase, SavedGame, TimelineEvent,
+  AugmentPick, AugmentsMeta, BenchPick, Build, Champ, Dim, EvaluateAnswer, Evaluation, GameSummary,
+  GameTimeline, ItemBrief, ItemHead, ItemOption, ItemVerdict, Mode, Profile, Purchase,
+  SavedGame, TimelineEvent, VerdictKind,
 } from "./types";
 
-export function ItemIcon({ item, size = 44 }: { item: ItemBrief | ItemPick; size?: number }) {
-  const owned = "owned" in item && item.owned;
-  const cls = `item${owned ? " owned" : ""}${item.isComponent ? " part" : ""}`;
+type AnyItem = ItemHead & { isComponent?: boolean; owned?: boolean };
+
+export function ItemIcon({ item, size = 44 }: { item: AnyItem; size?: number }) {
+  const cls = `item${item.owned ? " owned" : ""}${item.isComponent ? " part" : ""}`;
   const title = item.isComponent ? `${item.name} (componente)` : item.name;
   return <img className={cls} src={item.image} alt={item.name} title={title} width={size} height={size} />;
 }
+
+const oro = (g: number) => g.toLocaleString("es-CO");
 
 /** Los componentes de un ítem: lo que compras mientras juntas el oro. */
 export function ItemRecipe({ parts }: { parts: ItemBrief[] }) {
@@ -20,7 +24,7 @@ export function ItemRecipe({ parts }: { parts: ItemBrief[] }) {
       {parts.map((c) => (
         <span className="part-chip" key={c.id}>
           <ItemIcon item={c} size={20} />
-          {c.name} <span className="muted">{c.gold}</span>
+          {c.name} <span className="gold">{oro(c.gold)}</span>
         </span>
       ))}
     </div>
@@ -31,19 +35,20 @@ export function ModeSelector(props: {
   mode: Mode | null; confirmed: boolean; suggested: Mode; reason: string; onChoose: (m: Mode) => void;
 }) {
   const { mode, confirmed, suggested, reason, onChoose } = props;
-  const options: [Mode, string][] = [["tank", "🛡️ Aguantar"], ["damage", "⚔️ Hacer daño"]];
+  const options: [Mode, string, string][] = [["tank", "🛡️", "Aguantar"], ["damage", "⚔️", "Hacer daño"]];
   return (
     <div className={`card mode${confirmed ? "" : " ask"}`}>
       <h2>{confirmed ? "Tu objetivo" : "¿Quieres aguantar o hacer daño?"}</h2>
       <div className="mode-buttons">
-        {options.map(([m, label]) => (
+        {options.map(([m, ico, label]) => (
           <button key={m} className={`mode-btn${mode === m ? " active" : ""}`} onClick={() => onChoose(m)}>
+            <span className="ico">{ico}</span>
             {label}
             {suggested === m && <span className="hint">sugerido</span>}
           </button>
         ))}
       </div>
-      <p className="muted">{reason}</p>
+      <p className="muted small nomargin">{reason}</p>
     </div>
   );
 }
@@ -77,7 +82,7 @@ export function ChampList({ champs }: { champs: Champ[] }) {
         <li key={`${c.key}-${i}`} className={c.isMe ? "me" : ""}>
           {c.image && <img src={c.image} alt={c.name} width={40} height={40} />}
           <div className="grow">
-            <strong>{c.name}</strong> <span className="muted">{c.archetypeLabel}</span>
+            <strong>{c.name}</strong> <span className="pill">{c.archetypeLabel}</span>
             <AramMods mods={c.aram} />
           </div>
           <div className="mini-items">
@@ -109,6 +114,7 @@ export function ProfileBars({ profile, compact = false }: { profile: Profile; co
         <div className="bar" key={k}>
           <span>{label}</span>
           <div className="track"><div className="fill" style={{ width: `${Math.min(1, profile[k]) * 100}%` }} /></div>
+          <span className="val">{Math.round(Math.min(1, profile[k]) * 100)}%</span>
         </div>
       ))}
       {!compact && profile.highlights.length > 0 && (
@@ -122,10 +128,11 @@ export function BuildCard({ build }: { build: Build }) {
   const all = build.boots ? [build.boots, ...build.items] : build.items;
   return (
     <div className="card">
-      <h2>{build.title} <span className="muted small">{build.totalGold.toLocaleString("es-CO")} de oro</span></h2>
+      <h2>{build.title} <span className="muted small">{oro(build.totalGold)} de oro</span></h2>
       <div className="build">
         {all.map((it, i) => (
-          <div className="build-item" key={`${it.id}-${i}`}>
+          <div className={`build-item${it.owned ? " is-owned" : ""}`} key={`${it.id}-${i}`}>
+            <span className="ord">{i + 1}</span>
             <ItemIcon item={it} size={48} />
             <div className="grow">
               <strong>{it.name}</strong>{it.owned && <span className="badge">comprado</span>}
@@ -150,7 +157,7 @@ export function BenchRanking({ rows }: { rows: BenchPick[] }) {
           <li key={r.key} className={r.isCurrent ? "me" : r === best ? "best" : ""}>
             {r.image && <img src={r.image} alt={r.name} width={40} height={40} />}
             <div className="grow">
-              <strong>{r.name}</strong> <span className="muted">{r.archetypeLabel}</span>
+              <strong>{r.name}</strong> <span className="pill">{r.archetypeLabel}</span>
               {r.isCurrent && <span className="badge">tu pick</span>}
               {r === best && <span className="badge">mejor cambio</span>}
               <ul className="reasons">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
@@ -224,20 +231,22 @@ export function AugmentPanel({ ranked }: { ranked: AugmentPick[] }) {
         </div>
       ))}
       <div className="row">
-        <button onClick={() => void send()} disabled={!rows.some((r) => r.name.trim())}>Rankear</button>
+        <button className="primary" onClick={() => void send()} disabled={!rows.some((r) => r.name.trim())}>
+          Rankear
+        </button>
         {ranked.length > 0 && (
           <button onClick={() => void fetch("/api/augments", { method: "DELETE" })}>Limpiar</button>
         )}
       </div>
       {ranked.length > 0 && (
-        <ol className="augments">
+        <ul className="augments">
           {ranked.map((a) => (
             <li key={a.name} className={a.pick ? "pick" : ""}>
               <strong>{a.name}</strong>{a.pick && <span className="badge">toma este</span>}
               <ul className="reasons">{a.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
             </li>
           ))}
-        </ol>
+        </ul>
       )}
     </div>
   );
@@ -314,10 +323,11 @@ export function ManualPanel({ active }: { active: boolean }) {
           </div>
           <div className="row">
             <label className="row">
-              <input type="checkbox" checked={mayhem} onChange={(e) => setMayhem(e.target.checked)} />
+              <input type="checkbox" checked={mayhem} style={{ width: "auto" }}
+                onChange={(e) => setMayhem(e.target.checked)} />
               ARAM: Mayhem
             </label>
-            <button onClick={() => void submit()} disabled={!me}>Calcular</button>
+            <button className="primary" onClick={() => void submit()} disabled={!me}>Calcular</button>
             {active && (
               <button onClick={() => void fetch("/api/manual", { method: "DELETE" })}>
                 Salir del modo manual
@@ -331,9 +341,44 @@ export function ManualPanel({ active }: { active: boolean }) {
   );
 }
 
-const VERDICT_LABEL: Record<Purchase["verdict"], string> = {
+const VERDICT_LABEL: Record<VerdictKind, string> = {
   buena: "buena compra", ok: "sirve", mejorable: "había mejor",
 };
+const MODE_LABEL: Record<Mode, string> = { tank: "aguantar", damage: "hacer daño" };
+
+function VerdictChip({ verdict }: { verdict: VerdictKind }) {
+  return <span className={`verdict ${verdict}`}>{VERDICT_LABEL[verdict]}</span>;
+}
+
+/** Razones, avisos y alternativa: lo mismo para un ítem comprado y para uno que estás pensando. */
+function VerdictBody({ v, onPick }: { v: ItemVerdict; onPick?: (name: string) => void }) {
+  const alt = v.alternative;
+  return (
+    <>
+      <p className="muted small nomargin">{v.label}</p>
+      <ul className="reasons">
+        {v.reasons.map((r) => <li key={r}>{r}</li>)}
+        {v.warnings.map((w) => <li className="warn" key={w}>{w}</li>)}
+      </ul>
+      {alt && (
+        <div className="recipe">
+          <span className="recipe-label">En su lugar</span>
+          {onPick ? (
+            <button className="part-chip" onClick={() => onPick(alt.name)}>
+              <ItemIcon item={{ ...alt, gold: 0 }} size={20} />
+              {alt.name}
+            </button>
+          ) : (
+            <span className="part-chip">
+              <ItemIcon item={{ ...alt, gold: 0 }} size={20} />
+              {alt.name}
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
 
 /** Qué tan bien le viene a tu campeón cada ítem que ya compraste. */
 export function PurchaseReview({ purchases }: { purchases: Purchase[] }) {
@@ -347,25 +392,183 @@ export function PurchaseReview({ purchases }: { purchases: Purchase[] }) {
             <ItemIcon item={c} size={44} />
             <div className="grow">
               <strong>{c.name}</strong>
-              <span className={`verdict ${c.verdict}`}>{VERDICT_LABEL[c.verdict]}</span>
-              <p className="muted small nomargin">{c.label}</p>
-              <ul className="reasons">
-                {c.reasons.map((r) => <li key={r}>{r}</li>)}
-                {c.warnings.map((w) => <li className="warn" key={w}>{w}</li>)}
-              </ul>
-              {c.alternative && (
-                <div className="recipe">
-                  <span className="recipe-label">En su lugar</span>
-                  <span className="part-chip">
-                    <ItemIcon item={{ ...c.alternative, gold: 0, isComponent: false }} size={20} />
-                    {c.alternative.name}
-                  </span>
-                </div>
-              )}
+              <VerdictChip verdict={c.verdict} />
+              <VerdictBody v={c} />
             </div>
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+const sinTildes = (s: string) =>
+  s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/** "¿Me conviene este ítem?": lo juzga ANTES de comprarlo, con el mismo motor que la build. */
+export function ItemEvaluator() {
+  const [options, setOptions] = useState<ItemOption[]>([]);
+  const [query, setQuery] = useState("");
+  const [asked, setAsked] = useState("");
+  const [answer, setAnswer] = useState<EvaluateAnswer | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/items")
+      .then((r) => r.json() as Promise<ItemOption[]>)
+      .then(setOptions)
+      .catch(() => setOptions([]));
+  }, []);
+
+  // El buscador va sin tildes: "sombrero de rabadon" tiene que encontrar el de verdad.
+  const sugerencias = useMemo(() => {
+    const q = sinTildes(query.trim());
+    if (q.length < 2 || options.some((o) => sinTildes(o.name) === q)) return [];
+    return options.filter((o) => sinTildes(o.name).includes(q) || sinTildes(o.nameEn).includes(q))
+      .slice(0, 6);
+  }, [query, options]);
+
+  async function evaluar(nombre: string, modo: Mode | null) {
+    const texto = nombre.trim();
+    if (!texto) return;
+    setLoading(true);
+    setError("");
+    setAsked(texto);
+    try {
+      const r = await fetch("/api/evaluate", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ item: texto, mode: modo }),
+      });
+      const data = (await r.json()) as EvaluateAnswer | { detail?: string };
+      if (!r.ok) {
+        setAnswer(null);
+        setError("detail" in data && data.detail ? data.detail : "No se pudo evaluar el ítem");
+        return;
+      }
+      setAnswer(data as EvaluateAnswer);
+    } catch {
+      setAnswer(null);
+      setError("No se pudo contactar al backend");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const pedir = (nombre: string) => {
+    setQuery(nombre);
+    void evaluar(nombre, null);
+  };
+
+  return (
+    <div className="card">
+      <h2>¿Me conviene este ítem? <span className="muted small">antes de comprarlo</span></h2>
+      <form className="eval-form" onSubmit={(e) => { e.preventDefault(); void evaluar(query, null); }}>
+        <input value={query} placeholder="Escribe un ítem: Sombrero de Rabadon…"
+          onChange={(e) => setQuery(e.target.value)} />
+        <button className="primary" type="submit" disabled={loading || !query.trim()}>
+          {loading ? "…" : "Evaluar"}
+        </button>
+      </form>
+      {sugerencias.length > 0 && (
+        <ul className="suggest">
+          {sugerencias.map((o) => (
+            <li key={o.id}>
+              <button onClick={() => pedir(o.name)}>
+                <ItemIcon item={o} size={26} />
+                <span className="grow">{o.name}</span>
+                <span className="gold small">{oro(o.gold)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p className="error small">{error}</p>}
+
+      {answer?.kind === "choices" && (
+        <div className="eval-result">
+          <p className="muted small nomargin">
+            «{answer.query}» calza con varios ítems. ¿Cuál?
+          </p>
+          <div className="recipe">
+            {answer.options.map((o) => (
+              <button className="part-chip" key={o.id} onClick={() => pedir(o.name)}>
+                <ItemIcon item={o} size={20} />
+                {o.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {answer?.kind === "component" && (
+        <div className="eval-result">
+          <div className="eval-head">
+            {answer.item && <ItemIcon item={answer.item} size={44} />}
+            <div className="grow">
+              <strong>{answer.item?.name ?? asked}</strong>
+              <p className="muted small nomargin">{answer.note}</p>
+              {answer.buildsInto.length > 0 && (
+                <div className="recipe">
+                  <span className="recipe-label">Se convierte en</span>
+                  {answer.buildsInto.map((b) => (
+                    <button className="part-chip" key={b.id} onClick={() => pedir(b.name)}>
+                      <ItemIcon item={b} size={20} />
+                      {b.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {answer?.kind === "item" && (
+        <>
+          <EvaluationResult ev={answer} onPick={pedir} />
+          <div className="row small eval-modes">
+            <span className="muted">Juzgarlo como:</span>
+            {(["damage", "tank"] as Mode[]).map((m) => (
+              <button key={m} className={`chip${answer.mode === m ? " on" : ""}`}
+                onClick={() => void evaluar(asked, m)}>{MODE_LABEL[m]}</button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function EvaluationResult({ ev, onPick }: { ev: Evaluation; onPick: (name: string) => void }) {
+  // El puesto en el ranking ES el veredicto: como barra se lee de un vistazo.
+  const pct = Math.max(4, Math.round((1 - (ev.rank - 1) / Math.max(1, ev.pool)) * 100));
+  return (
+    <div className="eval-result">
+      <div className="eval-head">
+        <ItemIcon item={{ ...ev, owned: ev.owned }} size={56} />
+        <div className="grow">
+          <strong>{ev.name}</strong>
+          <VerdictChip verdict={ev.verdict} />
+          {ev.owned && <span className="badge">ya lo tienes</span>}
+          <p className="muted small nomargin">
+            {oro(ev.gold)} de oro · {ev.archetypeLabel} · objetivo {ev.modeLabel.toLowerCase()}
+          </p>
+          <div className="eval-rank">
+            <div className="track"><div className="fill" style={{ width: `${pct}%` }} /></div>
+            <span>puesto {ev.rank} de {ev.pool}</span>
+          </div>
+          <VerdictBody v={ev} onPick={onPick} />
+          <ItemRecipe parts={ev.recipe} />
+        </div>
+      </div>
+      {ev.otherMode && (
+        <p className="eval-other">
+          Si tu objetivo fuera {MODE_LABEL[ev.otherMode.mode]}, sería{" "}
+          <strong>{VERDICT_LABEL[ev.otherMode.verdict]}</strong>: puesto {ev.otherMode.rank} de{" "}
+          {ev.otherMode.pool}.
+        </p>
+      )}
     </div>
   );
 }
@@ -392,7 +595,7 @@ function StepsByPlayer({ steps }: { steps: Step[] }) {
       {[...porJugador.entries()].map(([pid, row]) => (
         <div className="tl-player" key={pid}>
           <div className="tl-head">
-            <strong>{row.champion}</strong> <span className="muted">{SIDE_LABEL[row.side]}</span>
+            <strong>{row.champion}</strong> <span className="pill">{SIDE_LABEL[row.side]}</span>
           </div>
           <ol className="tl-steps">
             {row.evs.map((e, i) => (
