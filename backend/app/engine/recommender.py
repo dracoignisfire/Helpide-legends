@@ -21,6 +21,7 @@ from .profiles import (
 )
 from .review import VERDICT_ORDER, evaluate_component, evaluate_item, review_purchases
 from .scoring import MODE_LABELS, Context, Pick, assemble, best_boots, candidates, situational, weights_for
+from .synergy import explain, kit_summary
 from .timeline import Timeline
 
 _PROFILE_LABELS = {
@@ -84,23 +85,42 @@ def owned_out(static: StaticData, items: tuple[int, ...]) -> list[dict]:
     return out
 
 
-def pick_out(static: StaticData, p: Pick | None) -> dict | None:
+def pick_out(static: StaticData, p: Pick | None, detail: dict | None = None) -> dict | None:
     if p is None:
         return None
     return {"id": p.item.id, "name": p.item.name, "image": p.item.image, "gold": p.item.gold,
             "score": round(p.score, 2), "reasons": p.reasons, "owned": p.owned,
-            "recipe": recipe_out(static, p.item.id)}
+            "damage": p.damage, "survival": p.survival,
+            "recipe": recipe_out(static, p.item.id), **(detail or {})}
 
 
-def build_out(static: StaticData, title: str, boots: Pick | None, picks: list[Pick]) -> dict:
+def build_out(static: StaticData, title: str, boots: Pick | None, picks: list[Pick],
+              ctx: Context | None = None) -> dict:
+    """Una build para la UI. Con `ctx` cada ítem trae además con qué se multiplica DENTRO de
+    esta build: la sinergia depende de los compañeros, así que se calcula build por build."""
     gold = sum(p.item.gold for p in picks) + (boots.item.gold if boots else 0)
-    return {"title": title, "boots": pick_out(static, boots),
-            "items": [pick_out(static, p) for p in picks], "totalGold": gold}
+    juntos = [p.item for p in picks] + ([boots.item] if boots is not None else [])
+
+    def detail(p: Pick) -> dict:
+        if ctx is None:
+            return {}
+        return explain(ctx, p.item, [i for i in juntos if i.id != p.item.id])
+
+    return {"title": title, "boots": pick_out(static, boots, detail(boots) if boots else None),
+            "items": [pick_out(static, p, detail(p)) for p in picks], "totalGold": gold}
 
 
 def profile_out(tp: TeamProfile, enemy: bool) -> dict:
+    """El perfil de un equipo + sus números duros (vida y resistencias del campeón medio).
+
+    Los números importan porque son los que usa el modelo de daño: si el enemigo se compró
+    armadura, la penetración pasa a valer el doble y el jugador tiene que poder verlo.
+    """
     out: dict = {"adShare": tp.ad_share, "apShare": tp.ap_share,
-                 **{d: getattr(tp, d) for d in _PROFILE_LABELS}, "highlights": []}
+                 **{d: getattr(tp, d) for d in _PROFILE_LABELS},
+                 "hp": round(tp.hp), "armor": round(tp.armor), "mr": round(tp.mr),
+                 "boughtArmor": round(tp.bonus_armor), "boughtMr": round(tp.bonus_mr),
+                 "highlights": []}
     if tp.size == 0:
         out["highlights"] = ["Enemigos desconocidos hasta que cargue la partida." if enemy
                              else "Sin aliados todavía."]
@@ -108,6 +128,10 @@ def profile_out(tp: TeamProfile, enemy: bool) -> dict:
     hl = [f"Daño: {round(tp.ad_share * 100)}% físico / {round(tp.ap_share * 100)}% mágico"]
     hl += [f"{label}: {', '.join(tp.top[d])}" for d, label in _PROFILE_LABELS.items()
            if getattr(tp, d) >= 0.45 and tp.top.get(d)]
+    if enemy and tp.bonus_armor >= 20:
+        hl.append(f"Ya compraron armadura: {round(tp.armor)} de media (+{round(tp.bonus_armor)})")
+    if enemy and tp.bonus_mr >= 20:
+        hl.append(f"Ya compraron resistencia mágica: {round(tp.mr)} de media (+{round(tp.bonus_mr)})")
     out["highlights"] = hl
     return out
 
@@ -201,6 +225,17 @@ def evaluate_parts(s: Situation, ref: ItemRef) -> dict:
     return {**out, "item": ref_out(s.static, ref.id), "recipe": recipe_out(s.static, ref.id)}
 
 
+def _next_detail(ctx: Context, p: Pick | None, build: list[Pick], boots: Pick | None) -> dict:
+    """El próximo ítem se explica contra la build en la que va, no contra lo que ya compraste:
+    es la tarjeta que el jugador mira antes de gastar el oro."""
+    if p is None:
+        return {}
+    juntos = [q.item for q in build if q.item.id != p.item.id]
+    if boots is not None:
+        juntos.append(boots.item)
+    return explain(ctx, p.item, juntos)
+
+
 def recommend(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
               mode: str | None = None, priors: Priors | None = None) -> dict:
     s = situation(static, me, allies, enemies, mode, priors)
@@ -209,23 +244,29 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
     ctx = s.context()
     pool = candidates(ctx)
     main = assemble(ctx, pool, owned_main)
-    builds = [build_out(static, f"Opción A · {MODE_LABELS[active]}", best_boots(ctx, owned_boots), main)]
+    main_boots = best_boots(ctx, owned_boots)
+    builds = [build_out(static, f"Opción A · {MODE_LABELS[active]}", main_boots, main, ctx)]
     first_new = next((p for p in main if not p.owned), None)
     if first_new is not None:
         variant = assemble(ctx, pool, owned_main, exclude={first_new.item.id})
         if {p.item.id for p in variant} != {p.item.id for p in main}:
             builds.append(build_out(static, f"Opción B · {MODE_LABELS[active]} (variante)",
-                                    best_boots(ctx, owned_boots), variant))
+                                    best_boots(ctx, owned_boots), variant, ctx))
     other = s.other_mode()
     octx = s.context(other)
     builds.append(build_out(static, f"Si prefieres {MODE_LABELS[other].lower()}",
-                            best_boots(octx, owned_boots), assemble(octx, candidates(octx), owned_main)))
+                            best_boots(octx, owned_boots), assemble(octx, candidates(octx), owned_main),
+                            octx))
     return {
         "mode": active, "suggestedMode": s.suggested, "suggestedReason": s.reason,
         "archetype": s.archetype, "archetypeLabel": ARCHETYPE_LABELS[s.archetype], "builds": builds,
-        "situational": [pick_out(static, p) for p in situational(ctx, pool, main)],
+        # Con que escala el campeon: se ensena una vez, no en cada item.
+        "kit": kit_summary(ctx),
+        "situational": [pick_out(static, p, explain(ctx, p.item, owned_main + owned_boots))
+                        for p in situational(ctx, pool, main)],
         "purchases": review_purchases(ctx, owned_main, pool),
-        "nextItem": pick_out(static, first_new), "enemyProfile": profile_out(s.enemy, True),
+        "nextItem": pick_out(static, first_new, _next_detail(ctx, first_new, main, main_boots)),
+        "enemyProfile": profile_out(s.enemy, True),
         "allyProfile": profile_out(s.ally, False), "knownEnemies": len(enemies),
         # de donde salio el prior, para que la UI pueda decirlo
         "priorsSource": "stats" if data.reasons else "reglas",

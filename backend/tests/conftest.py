@@ -1,12 +1,35 @@
 import pytest
 
+from app.kit import Ability, ChampionKit
 from app.static_data import Champion, Item, ItemRef, StaticData
 
+# Un campeon promedio de verdad (nivel 1 + lo que sube por nivel), para que el modelo de dano
+# tenga numeros reales con los que multiplicar. Es el mismo para todos a proposito: asi lo que
+# cambia entre tests son los items y el kit, no la hoja de stats.
+BASE = {"hp": 600.0, "hp_lvl": 105.0, "armor": 28.0, "armor_lvl": 4.2, "mr": 32.0, "mr_lvl": 1.3,
+        "ad": 60.0, "ad_lvl": 3.0, "as_base": 0.65, "as_lvl": 2.0, "mana": 300.0,
+        "mana_lvl": 40.0, "hp_regen": 5.0, "hp_regen_lvl": 0.5}
 
-def _champ(key, num, tags, attack, magic, roles=(), adaptive=""):
+
+def _ab(slot, flat, cd, dtype, **ratios):
+    return Ability(slot=slot, name=slot, flat=flat, cd=cd, haste=True, dtype=dtype, ratios=ratios)
+
+
+def _kit(*abilities, heal=0.0, heal_ap=0.0):
+    return ChampionKit(abilities=tuple(abilities), heal_flat=heal, heal_ap=heal_ap, uses_mana=True)
+
+
+# Kits sinteticos: lo minimo para poder afirmar "este campeon escala con X".
+KIT_AP = _kit(_ab("Q", 250, 8, "magic", ap=90), _ab("E", 200, 12, "magic", ap=80))
+KIT_AD = _kit(_ab("Q", 120, 6, "physical", bonus_ad=90), _ab("R", 400, 60, "physical", bonus_ad=150))
+KIT_VIDA = _kit(_ab("W", 150, 10, "physical", own_hp=12), _ab("R", 300, 90, "physical", bonus_ad=60))
+
+
+def _champ(key, num, tags, attack, magic, roles=(), adaptive="", kit=None):
     return Champion(key=key, num_id=num, name=key, name_en=key, tags=list(tags),
                     info={"attack": attack, "magic": magic, "defense": 5}, image="",
-                    roles=list(roles), adaptive=adaptive)
+                    roles=list(roles), adaptive=adaptive, base=dict(BASE),
+                    kit=kit or ChampionKit())
 
 
 def _item(iid, name, stats, effects=(), boots=False, gold=3000, components=()):
@@ -44,16 +67,16 @@ def _refs(items):
 @pytest.fixture
 def static() -> StaticData:
     champs = [
-        _champ("Jinx", 1, ["Marksman"], 9, 2, ["MARKSMAN"], "PHYSICAL_DAMAGE"),
+        _champ("Jinx", 1, ["Marksman"], 9, 2, ["MARKSMAN"], "PHYSICAL_DAMAGE", kit=KIT_AD),
         _champ("Soraka", 2, ["Support"], 2, 7, ["ENCHANTER"], "MAGIC_DAMAGE"),
         _champ("Aatrox", 3, ["Fighter"], 8, 3, ["JUGGERNAUT"], "PHYSICAL_DAMAGE"),
         _champ("Darius", 4, ["Fighter"], 9, 1, ["JUGGERNAUT"], "PHYSICAL_DAMAGE"),
         _champ("Zed", 5, ["Assassin"], 9, 1, ["ASSASSIN"], "PHYSICAL_DAMAGE"),
         _champ("Caitlyn", 6, ["Marksman"], 8, 2, ["MARKSMAN"], "PHYSICAL_DAMAGE"),
         _champ("Malphite", 7, ["Tank"], 5, 7, ["VANGUARD"], "MAGIC_DAMAGE"),
-        _champ("Lux", 8, ["Mage"], 2, 9, ["BURST", "ARTILLERY"], "MAGIC_DAMAGE"),
+        _champ("Lux", 8, ["Mage"], 2, 9, ["BURST", "ARTILLERY"], "MAGIC_DAMAGE", kit=KIT_AP),
         _champ("Brand", 9, ["Mage"], 2, 9, ["BURST"], "MAGIC_DAMAGE"),
-        _champ("Sett", 10, ["Fighter", "Tank"], 8, 2, ["JUGGERNAUT"], "PHYSICAL_DAMAGE"),
+        _champ("Sett", 10, ["Fighter", "Tank"], 8, 2, ["JUGGERNAUT"], "PHYSICAL_DAMAGE", kit=KIT_VIDA),
     ]
     items = [
         _item(1, "Kraken Slayer", {"ad": 45, "as": 40, "ms_pct": 4}, components=(1036, 1037)),

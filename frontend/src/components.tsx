@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type {
   AugmentPick, AugmentsMeta, BenchPick, Build, Champ, ComponentAnswer, Dim, EvaluateAnswer,
-  Evaluation, GameSummary, GameTimeline, ItemBrief, ItemHead, ItemOption, ItemVerdict, Mode,
-  Profile, Purchase, SavedGame, TimelineEvent, VerdictKind,
+  Evaluation, GameSummary, GameTimeline, ItemBrief, ItemHead, ItemOption, ItemVerdict, ItemWhy,
+  KitSummary, Mode, Profile, Purchase, SavedGame, SynergyLink, TimelineEvent, VerdictKind,
 } from "./types";
 
 type AnyItem = ItemHead & { isComponent?: boolean; owned?: boolean };
@@ -14,6 +14,122 @@ export function ItemIcon({ item, size = 44 }: { item: AnyItem; size?: number }) 
 }
 
 const oro = (g: number) => g.toLocaleString("es-CO");
+const pct = (x: number) => `${Math.abs(Math.round(x * 100))} %`;
+
+/** Una sección de la página: encabezado con su nombre y, debajo, su contenido.
+ *
+ * Existe para que la página se lea en orden (objetivo → enemigo → build → revisión) en vez de
+ * ser una pila de tarjetas sueltas.
+ */
+export function Section({ id, eyebrow, title, hint, children }: {
+  id: string; eyebrow: string; title: string; hint?: string; children: React.ReactNode;
+}) {
+  return (
+    <section className="section" id={id}>
+      <header className="section-head">
+        <span className="eyebrow">{eyebrow}</span>
+        <h2>{title}</h2>
+        {hint && <p className="muted small nomargin">{hint}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** Lo que el ítem le suma a ESTA build, en números: es la justificación de un vistazo. */
+export function GainChips({ why }: { why: ItemWhy }) {
+  const chips: string[] = [];
+  if ((why.damage ?? 0) >= 0.04) chips.push(`+${pct(why.damage ?? 0)} daño`);
+  if ((why.survival ?? 0) >= 0.04) chips.push(`+${pct(why.survival ?? 0)} aguante`);
+  if (!chips.length) return null;
+  return (
+    <span className="gains">
+      {chips.map((c) => <span className="gain" key={c}>{c}</span>)}
+    </span>
+  );
+}
+
+function SynergyRow({ link, kind }: { link: SynergyLink; kind: "syn" | "bad" }) {
+  const verbo = kind === "syn" ? "rinde un" : "rinde un";
+  return (
+    <li className={kind}>
+      <ItemIcon item={{ ...link, gold: 0 }} size={20} />
+      <span>
+        Con <strong>{link.name}</strong> {verbo} <b>{pct(link.gain)} {kind === "syn" ? "más" : "menos"}</b>: {link.why}
+      </span>
+    </li>
+  );
+}
+
+/** El desglose completo: con qué se multiplica, qué habilidad lo usa y qué significa hoy.
+ *
+ * Va plegado porque son cuatro o cinco frases por ítem: arriba queda lo de un vistazo (las
+ * razones y los %), y quien quiera el detalle lo abre.
+ */
+export function WhyDetails({ why, open = false }: { why: ItemWhy; open?: boolean }) {
+  const syn = why.synergies ?? [];
+  const bad = why.conflicts ?? [];
+  const kit = why.kitNotes ?? [];
+  const foe = why.enemyNotes ?? [];
+  const total = syn.length + bad.length + kit.length + foe.length;
+  if (!total) return null;
+  return (
+    <details className="why" open={open}>
+      <summary>Por qué <span className="muted small">{total}</span></summary>
+      <ul className="why-list">
+        {syn.map((l) => <SynergyRow key={`s${l.id}`} link={l} kind="syn" />)}
+        {bad.map((l) => <SynergyRow key={`c${l.id}`} link={l} kind="bad" />)}
+        {kit.map((t) => <li className="kit" key={t}><span className="ico">⚡</span><span>{t}</span></li>)}
+        {foe.map((t) => <li className="foe" key={t}><span className="ico">⚔</span><span>{t}</span></li>)}
+      </ul>
+    </details>
+  );
+}
+
+/** Con qué escala tu campeón: una vez, arriba, para no repetirlo en cada ítem. */
+export function KitPanel({ kit }: { kit: KitSummary }) {
+  if (!kit.known) {
+    return (
+      <p className="muted small nomargin">
+        Sin datos de habilidades para este campeón: las recomendaciones usan sus stats y su rol.
+      </p>
+    );
+  }
+  return (
+    <div className="kit">
+      <div className="kit-row">
+        {kit.scalings.map((e) => (
+          <span className="stat-chip" key={e.key}>
+            <b>{e.label}</b> {e.pct} %
+            <span className="muted"> {e.slots.join(" ")}</span>
+          </span>
+        ))}
+      </div>
+      <p className="muted small nomargin">
+        Autoataques: {Math.round(kit.autoShare * 100)} % de tu daño · habilidades:{" "}
+        {Math.round(kit.magicShare * 100)} % mágico
+        {kit.heals ? " · te curas con tus habilidades" : ""}
+      </p>
+    </div>
+  );
+}
+
+/** Los números duros del equipo: es contra esto que el motor calcula el daño. */
+export function TeamStats({ profile }: { profile: Profile }) {
+  return (
+    <div className="kit-row">
+      <span className="stat-chip"><b>{profile.hp}</b> <span className="muted">vida</span></span>
+      <span className="stat-chip">
+        <b>{profile.armor}</b> <span className="muted">armadura</span>
+        {profile.boughtArmor > 0 && <span className="up"> +{profile.boughtArmor}</span>}
+      </span>
+      <span className="stat-chip">
+        <b>{profile.mr}</b> <span className="muted">RM</span>
+        {profile.boughtMr > 0 && <span className="up"> +{profile.boughtMr}</span>}
+      </span>
+    </div>
+  );
+}
 
 /** Los componentes de un ítem: lo que compras mientras juntas el oro. */
 export function ItemRecipe({ parts }: { parts: ItemBrief[] }) {
@@ -136,7 +252,9 @@ export function BuildCard({ build }: { build: Build }) {
             <ItemIcon item={it} size={48} />
             <div className="grow">
               <strong>{it.name}</strong>{it.owned && <span className="badge">comprado</span>}
+              <GainChips why={it} />
               <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+              <WhyDetails why={it} />
               {!it.owned && <ItemRecipe parts={it.recipe} />}
             </div>
           </div>
@@ -356,10 +474,12 @@ function VerdictBody({ v, onPick }: { v: ItemVerdict; onPick?: (name: string) =>
   return (
     <>
       <p className="muted small nomargin">{v.label}</p>
+      <GainChips why={v} />
       <ul className="reasons">
         {v.reasons.map((r) => <li key={r}>{r}</li>)}
         {v.warnings.map((w) => <li className="warn" key={w}>{w}</li>)}
       </ul>
+      <WhyDetails why={v} />
       {alt && (
         <div className="recipe">
           <span className="recipe-label">En su lugar</span>

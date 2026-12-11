@@ -15,6 +15,8 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
 
 ## Arquitectura
 - backend/app/static_data.py — Data Dragon (+ Meraki opcional) → Champion/Item. Caché en /cache/<versión>.
+  Cada Champion trae también sus stats base (`base`: `hp`, `hp_lvl`, `ad`, `as_base`…) y su
+  `kit` (ver app/kit.py): son la materia prima del modelo de daño.
   `items` = pool del motor: comprables en mapa 12, finales (sin mejora comprable) o botas.
   `refs` = TODO lo comprable del mapa 12 (componentes y copias de otros modos incluidas): para
   mostrar y para juzgar piezas de receta. `is_final` se decide con los datos del ítem, nunca por
@@ -22,6 +24,11 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
   como componente. Los `refs` traen `effects` (mismo texto y mismos overrides que `items`) porque
   hay componentes que YA dan el efecto que importa: el Orbe del Olvido reduce curación a 1600.
   Stats/efectos se parsean del texto en_US.
+- backend/app/kit.py — habilidades del campeón desde Meraki → ChampionKit: ratios (% AP, % bonus AD,
+  % de vida del objetivo…), tipo de daño y cooldown de cada habilidad. NO hay ratios escritos a
+  mano: si Riot cambia un escalado, el número cambia al bajar el parche. Sin Meraki el kit queda
+  vacío y el motor usa un kit de relleno (`damage.generic_kit`), pero las frases que citan ratios
+  concretos se callan (`Context.real_kit`).
 - backend/app/live/sources.py — DirectSource (LCU + 2999 vía host.docker.internal) | PushSource (puente) | DemoSource.
   SOLO puede importar httpx + stdlib (lo reutiliza bridge/bridge.py).
   La LCU exige `Host: 127.0.0.1:<puerto>`: con cualquier otro valor responde 403 aunque las
@@ -29,8 +36,23 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
 - backend/app/live/hub.py — bucle ~1 Hz: fuente → Match → estado JSON → WebSocket /ws. Resetea el modo al entrar a champ select.
 - backend/app/engine/match.py — Player/Match y parseo de LCU / Live Client. ARAM permite campeones repetidos
   entre equipos: nunca indexar jugadores por campeón.
-- backend/app/engine/profiles.py — arquetipo del campeón, vector de amenaza, perfil de equipo (0..1 por dimensión).
+- backend/app/engine/profiles.py — arquetipo del campeón, vector de amenaza, perfil de equipo (0..1 por
+  dimensión) + los números duros del equipo (`hp`/`armor`/`mr` del campeón medio, con sus ítems).
+- backend/app/engine/damage.py — el modelo: simula el daño (autoataques + habilidades según su
+  cooldown) y la vida efectiva del campeón CON y SIN el ítem, contando los ítems que ya lleva, y
+  contra las resistencias reales del enemigo. El valor de un ítem es esa diferencia. De aquí sale
+  la sinergia sin ninguna tabla: la velocidad de ataque rinde más con AD, el daño crítico no vale
+  nada con 0 % de crítico, la armadura multiplica la vida. Supuestos explícitos (nivel 13, pelea
+  de 10 s, 70 % del tiempo pegando) en las constantes del módulo.
+- backend/app/engine/synergy.py — las explicaciones, todas con número: con qué ítem se multiplica
+  (`pair_gain` = cuánto más vale el ítem por tener el otro, medido con el MISMO score del motor),
+  con qué se pisa (`conflicts`), qué habilidad usa la stat (`kit_notes`) y qué significa contra
+  este equipo (`enemy_notes`, con la armadura/RM que llevan ahora). Las frases son plantillas en
+  español; qué frase y con qué número lo decide el cálculo.
 - backend/app/engine/scoring.py — puntuación de ítems, elegibilidad, armado greedy de builds.
+  La ofensiva y la defensa las da el modelo de daño; los pesos por arquetipo (OFFENSE_WEIGHTS)
+  quedan para la elegibilidad, el "encaja con tu campeón" y las stats que el modelo no simula
+  (movimiento, maná, regeneración, tenacidad, poder de curación: RESIDUAL_STATS).
 - backend/app/engine/champselect.py — ranking de la banca por encaje con los aliados (hueco de primera línea,
   mezcla AD/AP, control, poke/sustento, multiplicadores de ARAM). Tu pick actual va al final como referencia.
 - backend/app/engine/augments.py — aumentos de Mayhem por etiquetas (TAG_LABELS). Sin API oficial: el panel
@@ -69,10 +91,15 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
 - backend/data/*.json — overrides editables + catálogo de aumentos (reiniciar backend tras editarlos).
 - frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
   styles.css define los tokens (color, radio, sombra) en :root: el color va ahí, no suelto
-  en las reglas. Dos columnas (equipos | build) que colapsan a una en <=1040px, y el
-  evaluador de ítems al lado del próximo ítem. El buscador del evaluador trae /api/items = pool
-  + componentes; los finales se sugieren antes que las piezas (quien escribe "morello" quiere
-  el ítem, no el Orbe).
+  en las reglas. La página se lee de arriba abajo en cinco secciones (`Section` + índice pegajoso
+  `.secnav`): **objetivo** (tu campeón + con qué escala + el ítem que toca comprar), **enemigo**
+  (sus números y su perfil), **build**, **revisión** (lo comprado + el evaluador) y
+  **herramientas** (aumentos, histórico, manual). Dentro de cada sección las tarjetas se reparten
+  en columnas (`.trio`/`.duo`), que colapsan en celular.
+  El "por qué" de cada ítem va en `WhyDetails` (plegado: son 4-5 frases por ítem) y lo de un
+  vistazo en `GainChips` (+% de daño y de aguante). El buscador del evaluador trae /api/items =
+  pool + componentes; los finales se sugieren antes que las piezas (quien escribe "morello"
+  quiere el ítem, no el Orbe).
 - bridge/bridge.py — plan B nativo que envía snapshots a POST /api/ingest.
 
 ## Estados
@@ -83,9 +110,18 @@ games.sqlite (se escribe en cada compra nueva). Marca `fromStart: false` si la p
 llegó después de 90 s de partida (backend reiniciado a mitad): así no finge un histórico completo.
 
 ## Motor
-score = w_off·ofensiva + w_def·defensa + counters + prior
-- ofensiva: Σ valor_oro(stat) × peso del arquetipo (OFFENSE_WEIGHTS).
-- defensa: vida + armadura·2·%AD_enemigo + RM·2·%AP_enemigo, dividida por (1 + 0.35·ítems defensivos ya elegidos).
+score = w_off·ofensiva + w_def·defensa + residual + counters + prior
+- ofensiva y defensa salen del MODELO (damage.py), no de sumar oro:
+  `gain = (output(build + ítem) - output(build)) / output(campeón desnudo)`, con `output` =
+  autoataques (AD × velocidad × crítico × mitigación) + habilidades (ratios del kit, cada una
+  según su cooldown y la aceleración) contra la vida y las resistencias reales del enemigo.
+  La defensa es vida efectiva (vida × (1 + resistencia/100), ponderada por el tipo de daño que
+  hace ese equipo) + lo que te curas en la pelea, dividida por (1 + 0.35·ítems defensivos ya
+  elegidos) para que en modo daño un tanque no apile la quinta pieza defensiva.
+  Como la cuenta es con los ítems ya puestos, el mismo ítem puntúa distinto según la build: eso
+  ES la sinergia. Lo que se le muestra al jugador es la ganancia sobre lo que ya lleva
+  (`Gain.damage_now`), no sobre el campeón desnudo.
+- residual: Σ valor_oro(stat) × peso del arquetipo, SOLO para las stats que el modelo no simula.
 - counters: efectos (grievous, anti_shield, stasis, cleanse, anti_crit, …) × intensidad del perfil enemigo;
   efecto repetido ×0.15; dos ítems de penetración % ×0.4.
 - prior: core_builds.json; con /cache/stats.sqlite pasa a ser pick rate + winrate bayesiano (50 %, k=20)
@@ -93,7 +129,9 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
   y la razón lo dice ("· parche 16.23"). `/api/health` reporta `statsPatch` con el que realmente usa.
   y la razón se vuelve el winrate condicionado ("Gana 54 % contra equipos con mucha curación").
   Con ≥200 partidas del campeón el pool lo reemplazan los ítems con pick rate ≥3 %.
-- elegibilidad: ≥40 % del oro del ítem en stats que valora el arquetipo; ítems ≥75 % defensivos solo para primera línea.
+- elegibilidad: ≥40 % del oro del ítem en stats que valora el arquetipo; ítems ≥75 % defensivos solo
+  para primera línea. El aviso "solo el N % de su oro te sirve" se calla cuando el modelo no le da
+  la razón: si no, le diría a un campeón cuya R escala con AP que el AP no le sirve.
 - 5 ítems greedy + botas; los ítems ya comprados se fijan primero; penetración % al final del orden.
 - MODE_WEIGHTS: damage {off 1, def .25, off_fx 1, def_fx .55}; tank {off .35, def 1, off_fx .7, def_fx 1}.
 
@@ -101,6 +139,9 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - docker compose up -d --build            (normal)
 - LIVE_SOURCE=demo en .env                (partida simulada)
 - docker compose run --rm backend pytest -q
+  (OJO: la imagen COPIA el código al construirla, así que esto prueba el código del ÚLTIMO build.
+  Para probar lo que está en disco sin reconstruir:
+  `docker compose run --rm --no-deps -v "$PWD/backend:/app" backend pytest -q`)
 - docker compose --profile stats up -d crawler  (fase 2; necesita RIOT_API_KEY y RIOT_ID)
 - docker compose run --rm --no-deps crawler python -m app.stats.crawler --aggregate-only
 - docker compose run --rm --no-deps crawler python -m app.stats.crawler --max-matches 50
@@ -139,3 +180,9 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - Data Dragon publica copias de ítems de otros modos (Arena 12xxxx/22xxxx, throwback 77xxxx, Golden Spatula
   994403) marcadas como comprables en el mapa 12: se filtran por MODE_VARIANT_ID (ids de 6 cifras).
 - En 16.23.1 Guardian Angel trae maps["12"] = false, así que no hay ítem con `revive` en ARAM.
+- Lo que el modelo de daño NO sabe, y por eso no se presume en los textos: si aciertas las
+  habilidades, el maná durante la pelea, los escudos de aliados, los aumentos de Mayhem y los
+  efectos con texto propio (esos los puntúa EFFECT_COUNTERS). Los ratios se leen al rango máximo,
+  así que un campeón que escala con cargas (Smolder) se mide como si estuviera a tope.
+- Meraki publica variantes del mismo golpe ("Maximum Damage with Infinity Edge"): se descartan en
+  kit.py, porque contarlas duplicaría el daño y el Filo del Infinito se subiría su propio ratio.

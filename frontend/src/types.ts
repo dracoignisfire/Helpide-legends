@@ -7,14 +7,58 @@ export interface ItemHead { id: number; name: string; image: string; gold: numbe
 /** Un ítem del registro: puede ser un componente, así que se pinta distinto. */
 export interface ItemBrief extends ItemHead { isComponent: boolean; }
 
-export interface ItemPick extends ItemHead {
+/** Otro ítem con el que este se multiplica (o se pisa, si `gain` es negativo). */
+export interface SynergyLink extends ItemHead { gain: number; why: string; }
+
+/** El "por qué" de un ítem, todo calculado por el motor (ver backend/app/engine/synergy.py).
+ *
+ * Son opcionales porque no todas las respuestas del motor los traen: un ítem suelto sin build
+ * alrededor no tiene con qué tener sinergia.
+ */
+export interface ItemWhy {
+  /** Cuánto sube el daño y el aguante SOBRE lo que ya llevas puesto (0.23 = +23 %). */
+  damage?: number;
+  survival?: number;
+  /** Con qué ítems de tu build se multiplica, de mayor a menor. */
+  synergies?: SynergyLink[];
+  /** Con qué ítems se pisa: la mitad accionable del consejo. */
+  conflicts?: SynergyLink[];
+  /** Sinergia con tus habilidades: "Tu Q escala un 90 % con AP". */
+  kitNotes?: string[];
+  /** Qué significa contra ESTE equipo, con sus resistencias de ahora. */
+  enemyNotes?: string[];
+}
+
+export interface ItemPick extends ItemHead, ItemWhy {
   score: number; reasons: string[]; owned: boolean;
   /** La receta directa: lo que hay que comprar para armarlo. */
   recipe: ItemBrief[];
 }
 export interface Build { title: string; boots: ItemPick | null; items: ItemPick[]; totalGold: number; }
 
-export type Profile = Record<Dim, number> & { adShare: number; apShare: number; highlights: string[] };
+/** Perfil de un equipo: las dimensiones 0..1 + los números duros del campeón medio. */
+export type Profile = Record<Dim, number> & {
+  adShare: number; apShare: number; highlights: string[];
+  /** Vida y resistencias del enemigo medio (base al nivel de referencia + sus ítems). */
+  hp: number; armor: number; mr: number;
+  /** Cuánto de esas resistencias viene de lo que ya se compraron. */
+  boughtArmor: number; boughtMr: number;
+};
+
+/** Un escalado del kit: "tu Q y tu R escalan un 265 % con AP". */
+export interface KitScaling { key: string; label: string; pct: number; slots: string[] }
+
+/** Con qué escala tu campeón, según los datos de sus habilidades del parche. */
+export interface KitSummary {
+  /** false = sin datos de habilidades (Meraki no respondió): no se muestran ratios. */
+  known: boolean;
+  scalings: KitScaling[];
+  /** Qué parte de tu daño son autoataques, y qué parte del de habilidades es mágico. */
+  autoShare: number;
+  magicShare: number;
+  abilities: number;
+  heals: boolean;
+}
 
 export interface Champ {
   key: string; name: string; image: string; archetype: string; archetypeLabel: string;
@@ -24,6 +68,8 @@ export interface Champ {
 export interface Recommendation {
   mode: Mode; suggestedMode: Mode; suggestedReason: string; archetype: string; archetypeLabel: string;
   builds: Build[]; situational: ItemPick[]; nextItem: ItemPick | null;
+  /** Con qué escala tu campeón: se muestra una vez, no en cada ítem. */
+  kit: KitSummary;
   enemyProfile: Profile; allyProfile: Profile; knownEnemies: number;
   /** Veredicto sobre los ítems que ya compraste. */
   purchases: Purchase[];
@@ -41,7 +87,7 @@ export interface BenchPick {
 }
 
 /** Un ítem juzgado por el motor: en qué puesto quedó y qué compraría en su lugar. */
-export interface ItemVerdict extends ItemHead {
+export interface ItemVerdict extends ItemHead, ItemWhy {
   score: number; rank: number; pool: number;
   verdict: VerdictKind;
   label: string; reasons: string[]; warnings: string[];

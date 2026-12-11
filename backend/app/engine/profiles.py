@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..static_data import Champion, Item, StaticData
+from .damage import base_sheet
 from .match import Player
 
 GOLD_VALUE: dict[str, float] = {
@@ -51,6 +52,12 @@ def in_list(static: StaticData, name: str, key: str) -> bool:
 
 
 def physical_share(c: Champion, static: StaticData) -> float:
+    """Que parte del dano del campeon es fisico.
+
+    Con datos de habilidades manda el kit, que lo dice exacto (el tipo de dano de cada
+    habilidad, ponderado por su tamano); la heuristica de `info` + tipo adaptativo sigue
+    pesando porque los autoataques tambien son dano fisico y el kit no los cuenta.
+    """
     forced = (static.champ_overrides.get("physical_share") or {}).get(c.key)
     if isinstance(forced, (int, float)):
         return float(forced)
@@ -60,6 +67,8 @@ def physical_share(c: Champion, static: StaticData) -> float:
         share = 0.5 * share + 0.5 * 0.85
     elif c.adaptive == "MAGIC_DAMAGE":
         share = 0.5 * share + 0.5 * 0.15
+    if c.kit.known:
+        share = 0.45 * share + 0.55 * (1 - c.kit.magic_share)
     return round(min(max(share, 0.0), 1.0), 2)
 
 
@@ -153,6 +162,11 @@ class TeamProfile:
     crit: float = 0.0
     bonus_armor: float = 0.0
     bonus_mr: float = 0.0
+    # Valores REALES del enemigo medio al nivel de referencia (base del campeon + sus items):
+    # con esto el modelo de dano sabe contra que esta pegando, no solo "tienen mucha armadura".
+    hp: float = 0.0
+    armor: float = 0.0
+    mr: float = 0.0
     size: int = 0
     top: dict[str, list[str]] = field(default_factory=dict)
 
@@ -208,4 +222,8 @@ def team_profile(players: list[Player], static: StaticData) -> TeamProfile:
         tp.top[dim] = [name for v, name in sorted(values, key=lambda x: -x[0]) if v >= 0.5][:3]
     tp.bonus_armor = sum(i.stats.get("armor", 0) for _, _, its in rows for i in its) / n
     tp.bonus_mr = sum(i.stats.get("mr", 0) for _, _, its in rows for i in its) / n
+    for key, stat in (("hp", "hp"), ("armor", "armor"), ("mr", "mr")):
+        base = sum(base_sheet(c).get(stat) for c, _, _ in rows) / n
+        bought = sum(i.stats.get(stat, 0.0) for _, _, its in rows for i in its) / n
+        setattr(tp, key, round(base + bought, 1))
     return tp

@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..static_data import Item, ItemRef
-from .profiles import ARCHETYPE_LABELS, FRONTLINE, GOLD_VALUE, stat_gold
+from .profiles import ARCHETYPE_LABELS, FRONTLINE, stat_gold
 from .scoring import (
     DEFENSE_STATS,
     EFFECT_COUNTERS,
@@ -22,9 +22,11 @@ from .scoring import (
     BuildState,
     Context,
     Pick,
+    fit_share,
     is_defensive,
     score_item,
 )
+from .synergy import conflicts, explain
 
 # De peor a mejor: ordenar veredictos es lo que hace "lo accionable primero" y lo que decide
 # si vale la pena mencionar el otro modo.
@@ -41,23 +43,35 @@ OK_SHARE = 0.35  # "en la conversacion" = primer tercio del pool (relativo, porq
 BOOTS_GOOD, BOOTS_OK = 1, 2
 # Debajo de esto el ítem casi no aporta stats que el arquetipo aproveche.
 LOW_FIT = 0.4
+# Debajo de esto el ítem no está subiendo el daño de forma apreciable (en tanto por uno).
+LOW_GAIN = 0.05
+# Stats que no hacen daño por si solas: multiplican lo que ya tengas. Un 60 % de velocidad de
+# ataque con 0 de AD extra es oro parado, y eso hay que decirlo con nombre y apellido.
+MULTIPLIER_STATS = frozenset({"as", "crit", "crit_dmg", "armor_pen", "lethality", "magic_pen",
+                              "magic_pen_pct", "lifesteal", "omnivamp"})
 # Cuánto tiene que valer el efecto de un componente contra este equipo para que la pieza se
 # compre por sí sola (misma escala que `counter` en scoring: 0.5 ya es un counter claro).
 PART_FX = 0.5
 
 
-def _valued_share(item: Item, ctx: Context) -> float:
-    total = stat_gold(item.stats)
-    if total <= 0:
-        return 0.0
-    valued = sum(GOLD_VALUE.get(k, 0.0) * v for k, v in item.stats.items() if ctx.weights.get(k, 0) > 0)
-    return valued / total
+def _warnings(item: Item, ctx: Context, others: list[Item], pick: Pick) -> list[str]:
+    """Los peros, en orden de lo más concreto a lo más general.
 
-
-def _warnings(item: Item, ctx: Context, others: list[Item], counter: float) -> list[str]:
+    El primero es el que el jugador pidió poder leer: "no tiene sinergia con lo que ya tienes",
+    pero con el ítem con el que se pisa y cuánto le cuesta.
+    """
     out: list[str] = []
-    fit = _valued_share(item, ctx)
-    if fit < LOW_FIT and not item.is_boots:
+    fit = fit_share(item, ctx)
+    for c in conflicts(ctx, item, others):
+        out.append(f"Con {c.item.name} rinde un {abs(round(c.gain * 100))} % menos: {c.why}")
+    if (pick.damage < LOW_GAIN and not item.is_boots
+            and item.stats.keys() & MULTIPLIER_STATS):
+        out.append("Es un ítem que multiplica, y ahora mismo no tienes mucho que multiplicar: "
+                   "rinde más cuando ya llevas daño base")
+    # El "encaja con el arquetipo" es la regla vieja (oro x peso), asi que solo se dice cuando el
+    # modelo esta de acuerdo: si no, le diria "no te sirve el AP" a un campeon cuya R escala con AP.
+    if (fit < LOW_FIT and not item.is_boots
+            and pick.damage < 2 * LOW_GAIN and pick.survival < 2 * LOW_GAIN):
         out.append(f"Solo el {round(fit * 100)} % de su oro va a stats que aprovecha un "
                    f"{ARCHETYPE_LABELS[ctx.archetype]}")
     repetidos = sorted({fx for o in others for fx in (o.effects & item.effects)})
@@ -70,7 +84,7 @@ def _warnings(item: Item, ctx: Context, others: list[Item], counter: float) -> l
         out.append("Es un ítem defensivo y elegiste hacer daño")
     if ctx.mode == "tank" and stat_gold(item.stats, DEFENSE_STATS) == 0:
         out.append("No da nada de resistencias y elegiste aguantar")
-    if counter <= 0.05 and not item.is_boots:
+    if pick.counter <= 0.05 and not item.is_boots:
         out.append("No aporta nada específico contra este equipo enemigo")
     return out
 
@@ -125,7 +139,7 @@ def judge(ctx: Context, item: Item, others: list[Item], pool: list[Item]) -> Ver
         veredicto = "buena" if rank <= bueno else "ok" if rank <= aceptable else "mejorable"
     return Verdict(pick=mio, rank=rank, pool=total, offered=ofrecido, verdict=veredicto,
                    alternative=mejor if veredicto != "buena" else None,
-                   warnings=_warnings(item, ctx, others, mio.counter))
+                   warnings=_warnings(item, ctx, others, mio))
 
 
 def _alt_out(pick: Pick | None) -> dict | None:
@@ -135,12 +149,13 @@ def _alt_out(pick: Pick | None) -> dict | None:
             "score": round(pick.score, 2), "reasons": pick.reasons}
 
 
-def _base_out(v: Verdict, label: str) -> dict:
+def _base_out(v: Verdict, label: str, detail: dict | None = None) -> dict:
     it = v.pick.item
     return {"id": it.id, "name": it.name, "image": it.image, "gold": it.gold,
             "score": round(v.pick.score, 2), "rank": v.rank, "pool": v.pool,
             "verdict": v.verdict, "label": label, "reasons": v.pick.reasons,
-            "warnings": v.warnings, "alternative": _alt_out(v.alternative)}
+            "damage": v.pick.damage, "survival": v.pick.survival,
+            "warnings": v.warnings, "alternative": _alt_out(v.alternative), **(detail or {})}
 
 
 def _donde(item: Item) -> str:
@@ -184,7 +199,7 @@ def review_purchases(ctx: Context, owned: list[Item], pool: list[Item]) -> list[
     for item in owned:
         otros = [o for o in owned if o.id != item.id]
         v = judge(ctx, item, otros, pool_for(ctx, item, pool))
-        out.append(_base_out(v, _bought_label(v, ctx)))
+        out.append(_base_out(v, _bought_label(v, ctx), explain(ctx, item, otros)))
     out.sort(key=lambda r: VERDICT_ORDER.get(str(r["verdict"]), 9))  # lo peor primero: es accionable
     return out
 
@@ -197,7 +212,7 @@ def evaluate_item(ctx: Context, item: Item, owned: list[Item], pool: list[Item])
     """
     otros = [o for o in owned if o.id != item.id]
     v = judge(ctx, item, otros, pool_for(ctx, item, pool))
-    return {**_base_out(v, _planned_label(v, ctx)),
+    return {**_base_out(v, _planned_label(v, ctx), explain(ctx, item, otros)),
             "owned": any(o.id == item.id for o in owned),
             "mode": ctx.mode, "modeLabel": MODE_LABELS[ctx.mode],
             "archetypeLabel": ARCHETYPE_LABELS[ctx.archetype]}
@@ -263,7 +278,10 @@ def evaluate_component(ctx: Context, ref: ItemRef, destinos: list[Item], owned: 
     return {"verdict": "ok" if ya else veredicto,
             "label": _component_label(mejor, ctx, ya),
             "reasons": reasons,
-            "buildsInto": [_base_out(v, _planned_label(v, ctx)) for v in juicios[:top]],
+            "buildsInto": [_base_out(v, _planned_label(v, ctx),
+                                     explain(ctx, v.pick.item, [o for o in owned
+                                                                if o.id != v.pick.item.id]))
+                           for v in juicios[:top]],
             "more": max(0, len(juicios) - top),
             "mode": ctx.mode, "modeLabel": MODE_LABELS[ctx.mode],
             "archetypeLabel": ARCHETYPE_LABELS[ctx.archetype]}

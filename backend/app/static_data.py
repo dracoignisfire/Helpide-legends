@@ -16,6 +16,8 @@ from typing import Any
 
 import httpx
 
+from .kit import ChampionKit, parse_kit
+
 log = logging.getLogger(__name__)
 
 DDRAGON = "https://ddragon.leagueoflegends.com"
@@ -63,6 +65,13 @@ _EFFECT_RX = {
 EFFECT_PATTERNS = {name: re.compile(rx) for name, rx in _EFFECT_RX.items()}
 ARAM_FIELDS = {"aramDamageDealt": "dmg_dealt", "aramDamageTaken": "dmg_taken",
                "aramHealing": "healing", "aramShielding": "shielding"}
+# Stats base que el modelo de dano necesita, con su nombre interno. Las de "perlevel" se
+# aplican con la curva de crecimiento de LoL (ver engine/damage.py).
+BASE_STATS = {"hp": "hp", "armor": "armor", "spellblock": "mr", "attackdamage": "ad",
+              "attackspeed": "as_base", "attackspeedperlevel": "as_lvl", "mp": "mana",
+              "hpregen": "hp_regen", "crit": "crit"}
+LEVEL_STATS = {"hpperlevel": "hp", "armorperlevel": "armor", "spellblockperlevel": "mr",
+               "attackdamageperlevel": "ad", "mpperlevel": "mana", "hpregenperlevel": "hp_regen"}
 
 
 def _norm(value: str) -> str:
@@ -89,6 +98,10 @@ class Champion:
     attack_type: str = ""
     ratings: dict[str, float] = field(default_factory=dict)
     aram: dict[str, float] = field(default_factory=dict)  # multiplicadores distintos de 1.0
+    # Stats base de Data Dragon: `<stat>` al nivel 1 y `<stat>_lvl` lo que sube por nivel.
+    # Son la referencia contra la que se mide lo que aporta un item (ver engine/damage.py).
+    base: dict[str, float] = field(default_factory=dict)
+    kit: ChampionKit = field(default_factory=ChampionKit)
 
 
 @dataclass
@@ -335,6 +348,20 @@ def build_refs(version: str, en: dict, loc: dict | None, overrides: dict) -> dic
     return out
 
 
+def base_stats(raw: dict[str, Any]) -> dict[str, float]:
+    """Las stats base de Data Dragon con nombres internos: `hp`, `hp_lvl`, `ad`, `as_base`..."""
+    out: dict[str, float] = {}
+    for src, dst in BASE_STATS.items():
+        value = raw.get(src)
+        if isinstance(value, (int, float)):
+            out[dst] = float(value)
+    for src, dst in LEVEL_STATS.items():
+        value = raw.get(src)
+        if isinstance(value, (int, float)):
+            out[f"{dst}_lvl"] = float(value)
+    return out
+
+
 def build_champions(version: str, en: dict, loc: dict | None, meraki: dict) -> dict[str, Champion]:
     data_loc = (loc or {}).get("data") or {}
     out: dict[str, Champion] = {}
@@ -352,7 +379,8 @@ def build_champions(version: str, en: dict, loc: dict | None, meraki: dict) -> d
             name_en=c["name"], tags=list(c.get("tags") or []), info=dict(c.get("info") or {}),
             image=f"{DDRAGON}/cdn/{version}/img/champion/{c['image']['full']}",
             roles=list(m.get("roles") or []), adaptive=m.get("adaptiveType") or "",
-            attack_type=m.get("attackType") or "", ratings=dict(m.get("attributeRatings") or {}), aram=aram,
+            attack_type=m.get("attackType") or "", ratings=dict(m.get("attributeRatings") or {}),
+            aram=aram, base=base_stats(c.get("stats") or {}), kit=parse_kit(m),
         )
     return out
 

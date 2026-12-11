@@ -1,12 +1,21 @@
-"""Puntuacion explicable de items y armado de builds."""
+"""Puntuacion explicable de items y armado de builds.
+
+La ofensiva y la defensa NO se suman por oro: se calculan con el modelo de `damage.py`, que
+simula el dano y el aguante del campeon con y sin el item, contando los items que ya lleva. Asi
+la sinergia sale del calculo (la velocidad de ataque rinde mas con AD, la armadura multiplica la
+vida) en vez de una tabla. Los pesos por arquetipo siguen aqui solo para lo que el modelo no
+simula: elegibilidad, el "encaja con tu campeon" y las stats sin modelo (movimiento, mana...).
+"""
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from ..kit import ChampionKit
 from ..static_data import Champion, Item, StaticData
-from .profiles import ARCHETYPE_LABELS, FRONTLINE, GOLD_VALUE, OFFENSE_WEIGHTS, TeamProfile, stat_gold
+from .damage import Gain, Sheet, Target, base_sheet, gain_of, generic_kit
+from .profiles import FRONTLINE, GOLD_VALUE, OFFENSE_WEIGHTS, TeamProfile, stat_gold
 
 DEFENSE_STATS = frozenset({"hp", "armor", "mr", "tenacity", "hp_regen"})
 DEFENSIVE_EFFECTS = frozenset({"stasis", "spellshield", "revive", "lifeline", "cleanse",
@@ -14,6 +23,16 @@ DEFENSIVE_EFFECTS = frozenset({"stasis", "spellshield", "revive", "lifeline", "c
 LATE_STATS = ("armor_pen", "magic_pen_pct", "crit_dmg")
 EXCLUSIVE_STATS = ("armor_pen", "magic_pen_pct")
 MODE_LABELS = {"tank": "Aguantar", "damage": "Hacer daño"}
+# Lo que el modelo de dano SI simula. El resto se sigue valorando por oro x peso del arquetipo,
+# porque el modelo no sabe nada de ellas (ver RESIDUAL_STATS).
+MODEL_STATS = frozenset({"ad", "ap", "as", "crit", "crit_dmg", "hp", "armor", "mr", "ah",
+                         "lethality", "armor_pen", "magic_pen", "magic_pen_pct",
+                         "lifesteal", "omnivamp", "hsp"})
+RESIDUAL_STATS = frozenset(GOLD_VALUE) - MODEL_STATS
+# Las ganancias del modelo son relativas al campeon desnudo (+0.30 = "un 30 % mas de dano").
+# Esta escala las lleva al rango en el que ya estaban los counters y los priors, para no tener
+# que recalibrar todo lo demas.
+MODEL_SCALE = 5.0
 MODE_WEIGHTS = {
     "damage": {"off": 1.0, "def": 0.25, "off_fx": 1.0, "def_fx": 0.55},
     "tank": {"off": 0.35, "def": 1.0, "off_fx": 0.7, "def_fx": 1.0},
@@ -60,6 +79,38 @@ class Context:
     prior_reasons: dict[int, str] = field(default_factory=dict)
     # Si no es None, reemplaza el pool de candidatos (fase 2: los items que la gente si compra).
     pool_ids: set[int] | None = None
+    physical: float = 0.5
+
+    def __post_init__(self) -> None:
+        """Deja listo el modelo de dano: kit del campeon, stats base y el enemigo medio.
+
+        Se arma aqui y no en cada llamada porque `score_item` se llama cientos de veces por
+        pantalla, y porque asi cualquier Context (tests incluidos) tiene el modelo completo.
+        """
+        # `real_kit` separa "tengo los ratios del campeon" de "tengo algo con lo que calcular":
+        # sin Meraki se usa un kit de relleno para no dejar de puntuar, pero las frases que
+        # citan ratios concretos se callan (ver synergy.kit_notes).
+        self.real_kit: bool = self.me.kit.known
+        self.kit: ChampionKit = self.me.kit if self.real_kit else generic_kit(self.physical)
+        self.base: Sheet = base_sheet(self.me)
+        self.target: Target = target_of(self.enemy)
+
+    def gain(self, item: Item, bs: BuildState | None = None) -> Gain:
+        """Lo que suma el item SOBRE lo que ya lleva puesto (de ahi sale la sinergia)."""
+        current = self.base.plus(bs.stats) if bs is not None else self.base
+        return gain_of(self.kit, self.base, current, item.stats, self.target,
+                       self.enemy.ad_share, self.enemy.ap_share)
+
+
+def target_of(enemy: TeamProfile) -> Target:
+    """El enemigo medio: su vida y sus resistencias de verdad, con lo que ya se compro.
+
+    Si no se conocen los enemigos (seleccion de campeon) se usa el objetivo por defecto, que es
+    un campeon promedio: la build base no puede inventarse resistencias.
+    """
+    if enemy.size == 0:
+        return Target()
+    return Target(hp=enemy.hp, armor=enemy.armor, mr=enemy.mr)
 
 
 @dataclass
@@ -82,6 +133,10 @@ class Pick:
     reasons: list[str]
     counter: float = 0.0
     owned: bool = False
+    # Lo que el modelo dice que aporta SOBRE lo que ya lleva puesto, para ensenarlo tal cual:
+    # +0.30 = "+30 % de dano". No es lo que puntua (ver damage.Gain), es lo que se lee.
+    damage: float = 0.0
+    survival: float = 0.0
 
 
 def is_defensive(item: Item) -> bool:
@@ -110,30 +165,22 @@ def eligible(item: Item, ctx: Context) -> bool:
     return ctx.archetype in FRONTLINE and stat_gold(item.stats, DEFENSE_STATS) / total >= 0.75
 
 
-def _defense(item: Item, e: TeamProfile) -> tuple[float, list[tuple[float, str]]]:
-    s = item.stats
-    hp = s.get("hp", 0) * GOLD_VALUE["hp"]
-    armor = s.get("armor", 0) * GOLD_VALUE["armor"] * 2 * e.ad_share
-    mr = s.get("mr", 0) * GOLD_VALUE["mr"] * 2 * e.ap_share
-    reasons: list[tuple[float, str]] = []
-    if armor and e.ad_share >= 0.55:
-        reasons.append((armor / 1000, f"Armadura: {_pct(e.ad_share)} del daño enemigo es físico"))
-    if mr and e.ap_share >= 0.55:
-        reasons.append((mr / 1000, f"Resistencia mágica: {_pct(e.ap_share)} del daño enemigo es mágico"))
-    if s.get("hp", 0) >= 300:
-        reasons.append((hp / 1000, "Mucha vida para aguantar la pelea"))
-    return (hp + armor + mr) / 1000, reasons
-
-
 def _stat_counters(item: Item, ctx: Context) -> list[tuple[float, str]]:
+    """Lo que una stat aporta CONTRA este equipo y el modelo no termina de capturar.
+
+    La penetración ya la cuenta el modelo (mitiga menos), pero el jugador necesita leer el
+    motivo con el número del enemigo delante: por eso la razón dice cuánta armadura llevan.
+    """
     s, e, w = item.stats, ctx.enemy, ctx.weights
     out: list[tuple[float, str]] = []
     armor_need = min(1.0, 0.6 * e.tank + e.bonus_armor / 120)
     mr_need = min(1.0, 0.6 * e.tank + e.bonus_mr / 120)
     if (s.get("armor_pen") or s.get("lethality")) and (w.get("armor_pen") or w.get("lethality")):
-        out.append((0.9 * armor_need, "Penetración de armadura contra rivales resistentes"))
+        out.append((0.9 * armor_need,
+                    f"Penetración de armadura: el enemigo medio lleva {round(ctx.target.armor)}"))
     if (s.get("magic_pen") or s.get("magic_pen_pct")) and (w.get("magic_pen") or w.get("magic_pen_pct")):
-        out.append((0.9 * mr_need, "Penetración mágica contra rivales resistentes"))
+        out.append((0.9 * mr_need,
+                    f"Penetración mágica: el enemigo medio lleva {round(ctx.target.mr)} de RM"))
     if s.get("tenacity"):
         out.append((e.cc, f"Tenacidad contra el control de {_who(e, 'cc')}"))
     if s.get("lifesteal") or s.get("omnivamp") or s.get("hp_regen"):
@@ -141,18 +188,48 @@ def _stat_counters(item: Item, ctx: Context) -> list[tuple[float, str]]:
     return out
 
 
+def fit_share(item: Item, ctx: Context) -> float:
+    """Cuanto del oro del item va a stats que este arquetipo aprovecha (0..1)."""
+    total = stat_gold(item.stats)
+    if total <= 0:
+        return 0.0
+    valued = sum(GOLD_VALUE.get(k, 0.0) * v for k, v in item.stats.items() if ctx.weights.get(k, 0) > 0)
+    return valued / total
+
+
+def _residual(item: Item, ctx: Context) -> float:
+    """Valor de las stats que el modelo no simula: movimiento, mana, regeneracion, tenacidad.
+
+    Se quedan con el metodo viejo (oro x peso del arquetipo) a proposito: es mejor eso que
+    fingir que el modelo las entiende. El poder de curacion cae aqui tambien porque el modelo
+    solo mide lo que te curas a ti, no lo que curas a los aliados.
+    """
+    usable = {k: v for k, v in item.stats.items() if k in RESIDUAL_STATS}
+    return stat_gold({k: v * ctx.weights.get(k, 0.0) for k, v in usable.items()}) / 1000
+
+
 def score_item(item: Item, ctx: Context, bs: BuildState | None = None) -> Pick:
+    """Puntua un item para este campeon, este objetivo y este equipo enemigo.
+
+    score = dano + aguante (los dos del modelo, con los items que ya llevas) + counters + prior.
+    """
     bs = bs or BuildState()
     m = MODE_WEIGHTS[ctx.mode]
     reasons: list[tuple[float, str]] = []
-    offense = stat_gold({k: v * ctx.weights.get(k, 0.0) for k, v in item.stats.items()}) / 1000
-    if offense >= 0.8:
-        reasons.append((offense * 0.5, f"Encaja con tu campeón ({ARCHETYPE_LABELS[ctx.archetype]})"))
-    defense, def_reasons = _defense(item, ctx.enemy)
+    gain = ctx.gain(item, bs)
+    offense = MODEL_SCALE * gain.damage
+    defense = MODEL_SCALE * gain.survival
     def_mult = m["def"] + (0.25 if ctx.archetype in FRONTLINE and ctx.mode == "damage" else 0.0)
+    # Sin esto, en modo dano un tanque seguiria apilando resistencias: la vida efectiva se
+    # multiplica, asi que el modelo solo nunca frena la quinta pieza defensiva.
     def_mult /= 1 + 0.35 * bs.defensive
-    total = m["off"] * offense + def_mult * defense
-    reasons += [(v * def_mult, why) for v, why in def_reasons]
+    total = m["off"] * offense + def_mult * defense + _residual(item, ctx)
+    if gain.damage_now >= 0.04:
+        reasons.append((m["off"] * offense,
+                        f"+{round(gain.damage_now * 100)} % de daño sobre lo que ya llevas"))
+    if gain.survival_now >= 0.04:
+        reasons.append((def_mult * defense,
+                        f"+{round(gain.survival_now * 100)} % de aguante sobre lo que ya llevas"))
     counter = 0.0
     for fx in sorted(item.effects):
         fn = EFFECT_COUNTERS.get(fx)
@@ -179,7 +256,9 @@ def score_item(item: Item, ctx: Context, bs: BuildState | None = None) -> Pick:
         why = ctx.prior_reasons.get(item.id) or "Habitual en builds de ARAM de tu campeón"
         reasons.append((0.8 * prior, why))
     reasons.sort(key=lambda r: -r[0])
-    return Pick(item=item, score=round(total, 3), reasons=[w for _, w in reasons[:3]], counter=round(counter, 3))
+    return Pick(item=item, score=round(total, 3), reasons=[w for _, w in reasons[:3]],
+                counter=round(counter, 3), damage=round(gain.damage_now, 4),
+                survival=round(gain.survival_now, 4))
 
 
 def candidates(ctx: Context) -> list[Item]:

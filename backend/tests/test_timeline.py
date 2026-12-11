@@ -77,7 +77,7 @@ def test_un_item_que_no_encaja_sale_como_mejorable(static):
     assert "no lo ofrecería" in out[0]["label"]
     assert out[0]["alternative"] is not None
     textos = " ".join(out[0]["warnings"])
-    assert "de su oro" in textos and "defensivo" in textos
+    assert "defensivo" in textos and "elegiste hacer daño" in textos
 
 
 def test_un_item_que_encaja_sale_bien(static):

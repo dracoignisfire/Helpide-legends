@@ -25,7 +25,8 @@ def test_un_item_de_tanque_para_una_tiradora_se_desaconseja(static):
     assert "No lo compres" in out["label"]
     assert "aprovecha un Tirador" in out["label"]  # el motivo, no solo el "no"
     assert out["alternative"] is not None  # siempre dice qué comprar en su lugar
-    assert any("de su oro" in w for w in out["warnings"])
+    # El aviso dice el motivo de fondo, no "no encaja": el ítem aguanta, pero no es lo que pediste.
+    assert any("defensivo" in w for w in out["warnings"])
 
 
 def test_avisa_si_en_el_otro_modo_seria_mejor(static):
