@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type {
-  AugmentPick, AugmentsMeta, BenchPick, Build, Champ, Dim, EvaluateAnswer, Evaluation, GameSummary,
-  GameTimeline, ItemBrief, ItemHead, ItemOption, ItemVerdict, Mode, Profile, Purchase,
-  SavedGame, TimelineEvent, VerdictKind,
+  AugmentPick, AugmentsMeta, BenchPick, Build, Champ, ComponentAnswer, Dim, EvaluateAnswer,
+  Evaluation, GameSummary, GameTimeline, ItemBrief, ItemHead, ItemOption, ItemVerdict, Mode,
+  Profile, Purchase, SavedGame, TimelineEvent, VerdictKind,
 } from "./types";
 
 type AnyItem = ItemHead & { isComponent?: boolean; owned?: boolean };
@@ -422,10 +422,12 @@ export function ItemEvaluator() {
   }, []);
 
   // El buscador va sin tildes: "sombrero de rabadon" tiene que encontrar el de verdad.
+  // Los ítems finales van antes que las piezas: quien escribe "morello" quiere el ítem completo.
   const sugerencias = useMemo(() => {
     const q = sinTildes(query.trim());
     if (q.length < 2 || options.some((o) => sinTildes(o.name) === q)) return [];
     return options.filter((o) => sinTildes(o.name).includes(q) || sinTildes(o.nameEn).includes(q))
+      .sort((a, b) => Number(a.isComponent) - Number(b.isComponent) || a.name.length - b.name.length)
       .slice(0, 6);
   }, [query, options]);
 
@@ -462,9 +464,9 @@ export function ItemEvaluator() {
 
   return (
     <div className="card">
-      <h2>¿Me conviene este ítem? <span className="muted small">antes de comprarlo</span></h2>
+      <h2>¿Me conviene este ítem? <span className="muted small">ítem final o pieza suelta</span></h2>
       <form className="eval-form" onSubmit={(e) => { e.preventDefault(); void evaluar(query, null); }}>
-        <input value={query} placeholder="Escribe un ítem: Sombrero de Rabadon…"
+        <input value={query} placeholder="Un ítem o una pieza: rabadon, orbe del olvido…"
           onChange={(e) => setQuery(e.target.value)} />
         <button className="primary" type="submit" disabled={loading || !query.trim()}>
           {loading ? "…" : "Evaluar"}
@@ -477,6 +479,7 @@ export function ItemEvaluator() {
               <button onClick={() => pedir(o.name)}>
                 <ItemIcon item={o} size={26} />
                 <span className="grow">{o.name}</span>
+                {o.isComponent && <span className="badge">pieza</span>}
                 <span className="gold small">{oro(o.gold)}</span>
               </button>
             </li>
@@ -501,40 +504,62 @@ export function ItemEvaluator() {
         </div>
       )}
 
-      {answer?.kind === "component" && (
-        <div className="eval-result">
-          <div className="eval-head">
-            {answer.item && <ItemIcon item={answer.item} size={44} />}
-            <div className="grow">
-              <strong>{answer.item?.name ?? asked}</strong>
-              <p className="muted small nomargin">{answer.note}</p>
-              {answer.buildsInto.length > 0 && (
-                <div className="recipe">
-                  <span className="recipe-label">Se convierte en</span>
-                  {answer.buildsInto.map((b) => (
-                    <button className="part-chip" key={b.id} onClick={() => pedir(b.name)}>
-                      <ItemIcon item={b} size={20} />
-                      {b.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+      {answer?.kind === "component" && <ComponentResult c={answer} asked={asked} onPick={pedir} />}
+      {answer?.kind === "item" && <EvaluationResult ev={answer} onPick={pedir} />}
+
+      {/* Con qué objetivo se juzgó. Sirve igual para un ítem final y para una pieza. */}
+      {answer && "mode" in answer && answer.mode && (
+        <div className="row small eval-modes">
+          <span className="muted">Juzgarlo como:</span>
+          {(["damage", "tank"] as Mode[]).map((m) => (
+            <button key={m} className={`chip${answer.mode === m ? " on" : ""}`}
+              onClick={() => void evaluar(asked, m)}>{MODE_LABEL[m]}</button>
+          ))}
         </div>
       )}
+    </div>
+  );
+}
 
-      {answer?.kind === "item" && (
-        <>
-          <EvaluationResult ev={answer} onPick={pedir} />
-          <div className="row small eval-modes">
-            <span className="muted">Juzgarlo como:</span>
-            {(["damage", "tank"] as Mode[]).map((m) => (
-              <button key={m} className={`chip${answer.mode === m ? " on" : ""}`}
-                onClick={() => void evaluar(asked, m)}>{MODE_LABEL[m]}</button>
-            ))}
-          </div>
-        </>
+/** Una pieza de receta: vale lo que valga el ítem final que arma, y lo que ya te da ahora. */
+function ComponentResult({ c, asked, onPick }: {
+  c: ComponentAnswer; asked: string; onPick: (name: string) => void;
+}) {
+  return (
+    <div className="eval-result">
+      <div className="eval-head">
+        {c.item && <ItemIcon item={c.item} size={56} />}
+        <div className="grow">
+          <strong>{c.item?.name ?? asked}</strong>
+          {c.verdict && <VerdictChip verdict={c.verdict} />}
+          <span className="badge">pieza</span>
+          <p className="muted small nomargin">
+            {c.item ? `${oro(c.item.gold)} de oro` : ""}
+            {c.archetypeLabel ? ` · ${c.archetypeLabel}` : ""}
+            {c.modeLabel ? ` · objetivo ${c.modeLabel.toLowerCase()}` : ""}
+          </p>
+          <p className="muted small nomargin">{c.label}</p>
+          <ul className="reasons">{c.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+          <ItemRecipe parts={c.recipe} />
+        </div>
+      </div>
+      {c.buildsInto.length > 0 && (
+        <div className="eval-dests">
+          <span className="recipe-label">Con esta pieza armas</span>
+          {c.buildsInto.map((b) => (
+            <div className="build-item" key={b.id}>
+              <ItemIcon item={b} size={36} />
+              <div className="grow">
+                <button className="link" onClick={() => onPick(b.name)}><strong>{b.name}</strong></button>
+                <VerdictChip verdict={b.verdict} />
+                <p className="muted small nomargin">{b.label}</p>
+              </div>
+            </div>
+          ))}
+          {c.more > 0 && (
+            <p className="muted small nomargin">…y {c.more} ítems más que también la usan.</p>
+          )}
+        </div>
       )}
     </div>
   );

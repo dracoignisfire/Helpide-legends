@@ -16,9 +16,11 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
 ## Arquitectura
 - backend/app/static_data.py — Data Dragon (+ Meraki opcional) → Champion/Item. Caché en /cache/<versión>.
   `items` = pool del motor: comprables en mapa 12, finales (sin mejora comprable) o botas.
-  `refs` = TODO lo comprable del mapa 12 (componentes y copias de otros modos incluidas), solo para
-  mostrar. `is_final` se decide con los datos del ítem, nunca por estar en `items`: si no, un ítem
-  que el motor excluye pero el jugador tiene equipado se pintaría como componente.
+  `refs` = TODO lo comprable del mapa 12 (componentes y copias de otros modos incluidas): para
+  mostrar y para juzgar piezas de receta. `is_final` se decide con los datos del ítem, nunca por
+  estar en `items`: si no, un ítem que el motor excluye pero el jugador tiene equipado se pintaría
+  como componente. Los `refs` traen `effects` (mismo texto y mismos overrides que `items`) porque
+  hay componentes que YA dan el efecto que importa: el Orbe del Olvido reduce curación a 1600.
   Stats/efectos se parsean del texto en_US.
 - backend/app/live/sources.py — DirectSource (LCU + 2999 vía host.docker.internal) | PushSource (puente) | DemoSource.
   SOLO puede importar httpx + stdlib (lo reutiliza bridge/bridge.py).
@@ -41,6 +43,11 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
   caminos el veredicto cambiaría al comprar el ítem. Las botas se comparan contra botas.
   Fuera del pool = "mejorable", diciendo por qué: la regla del arquetipo, o que nadie lo compra
   en ese campeón si el pool sale de datos.
+  Un COMPONENTE (`evaluate_component`) no se puntúa contra el pool: cuesta la mitad y le falta el
+  efecto del final. Vale lo que valga el ítem al que lleva, juzgado con el mismo `judge()`, así que
+  la pieza no puede contradecir al ítem final. Excepción: si la pieza ya trae un efecto que vale
+  ≥ PART_FX contra ese equipo, sube a "ok" aunque su destino sea malo (Cota de Espinas contra un
+  equipo que se cura se compra y ahí se queda).
 - backend/app/engine/timeline.py — histórico de compras de la partida. El Live Client solo dice
   qué tiene cada uno AHORA, así que el hub observa a ~1 Hz y anota la primera vez que ve cada
   ítem. Lleva CONTEO por ítem, no un set: un jugador puede llevar dos componentes iguales y puede
@@ -63,7 +70,9 @@ contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`t
 - frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
   styles.css define los tokens (color, radio, sombra) en :root: el color va ahí, no suelto
   en las reglas. Dos columnas (equipos | build) que colapsan a una en <=1040px, y el
-  evaluador de ítems al lado del próximo ítem.
+  evaluador de ítems al lado del próximo ítem. El buscador del evaluador trae /api/items = pool
+  + componentes; los finales se sugieren antes que las piezas (quien escribe "morello" quiere
+  el ítem, no el Orbe).
 - bridge/bridge.py — plan B nativo que envía snapshots a POST /api/ingest.
 
 ## Estados
@@ -102,7 +111,8 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - curl http://localhost:8000/api/games          (últimas partidas guardadas; /api/games/<id> el detalle)
 - curl -X POST http://localhost:8000/api/evaluate -H 'Content-Type: application/json' -d '{"item":"rabadon"}'
   (veredicto antes de comprar; nombre parcial y sin tildes. `mode` opcional para preguntar por el
-  otro objetivo. Varios calces → kind "choices"; un componente → kind "component")
+  otro objetivo. Varios calces → kind "choices". Una pieza de receta ("orbe del olvido") → kind
+  "component" con su veredicto y el de cada ítem final que arma; un consumible → verdict null)
 - cd frontend && npm install && npm run dev   (UI en :5173 con proxy a :8000)
 - ruff check . && (cd backend && mypy)        (lint y tipos; necesita backend/requirements-dev.txt)
 - cd frontend && npm run lint                 (ESLint con tipos)
@@ -112,7 +122,9 @@ score = w_off·ofensiva + w_def·defensa + counters + prior
 - Textos de UI en español. Claves de campeón = id de Data Dragon (MonkeyKing, KogMaw, Velkoz…).
 - Overrides de ítems por nombre EXACTO en inglés; nunca hardcodear IDs de ítems (cambian entre temporadas).
 - `_norm` (static_data) quita tildes antes de comparar: el jugador escribe "pocion" y "rabadon".
-  `item_id` = pool del motor, `ref_id` = todo lo comprable, `search_items` = por pedazo del nombre.
+  `item_id` = pool del motor, `ref_id` = todo lo comprable (el id base gana a las copias de otros
+  modos), `search_items` = pool por pedazo del nombre, `search_refs` = componentes por pedazo
+  (los más caros primero, consumibles al final), `parts()` = lo comprable que no es del pool.
 - Todo cambio en profiles/scoring lleva test con datos sintéticos (sin red).
 - Ruff (ruff.toml en la raíz, cubre backend/ y bridge/) y mypy (backend/pyproject.toml) deben pasar;
   ESLint del frontend usa reglas con tipos, así que `response.json()` hay que tiparlo a mano.

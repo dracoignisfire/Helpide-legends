@@ -60,16 +60,29 @@ export interface Evaluation extends ItemVerdict {
   recipe: ItemBrief[]; knownEnemies: number;
 }
 
-/** Si preguntas por un componente no se puntúa: se dice en qué se convierte. */
+/** Un componente ("solo el Orbe del Olvido"): se juzga por los ítems finales que arma. */
 export interface ComponentAnswer {
-  kind: "component"; item: ItemBrief | null; buildsInto: ItemBrief[]; note: string;
+  kind: "component";
+  item: ItemBrief | null;
+  /** null solo en consumibles: una poción no se puntúa contra ítems de 3000 de oro. */
+  verdict: VerdictKind | null;
+  label: string;
+  /** Lo que la pieza ya te da ahora, y cuánto falta para el ítem final. */
+  reasons: string[];
+  /** Cada ítem final que arma, con su propio veredicto. */
+  buildsInto: ItemVerdict[];
+  /** Destinos que no caben en la lista (un componente básico arma muchos ítems). */
+  more: number;
+  recipe: ItemBrief[];
+  /** Ausentes en consumibles, que no se juzgan. */
+  mode?: Mode; modeLabel?: string; archetypeLabel?: string;
 }
 /** Un nombre parcial que calza con varios ítems: la UI pregunta cuál. */
 export interface ChoicesAnswer { kind: "choices"; query: string; options: ItemBrief[]; }
 export type EvaluateAnswer = Evaluation | ComponentAnswer | ChoicesAnswer;
 
-/** El pool del motor, para el buscador del evaluador. */
-export interface ItemOption extends ItemHead { nameEn: string; isBoots: boolean; }
+/** Lo buscable en el evaluador: el pool del motor + los componentes. */
+export interface ItemOption extends ItemHead { nameEn: string; isBoots: boolean; isComponent: boolean; }
 
 export interface TimelineEvent {
   at: number; pid: string; side: "me" | "ally" | "enemy"; champion: string; item: ItemBrief;

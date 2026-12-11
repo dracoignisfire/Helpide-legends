@@ -15,7 +15,7 @@ from . import llm
 from .config import settings
 from .engine.augments import Offered, load_catalog, tag_vocabulary
 from .engine.match import Match, Player
-from .engine.recommender import evaluate, recipe_out, ref_out, situation
+from .engine.recommender import evaluate, evaluate_parts, recipe_out, ref_out, situation
 from .history import History
 from .live.hub import Hub
 from .live.sources import PushSource, RawSnapshot, make_source
@@ -114,10 +114,19 @@ async def champions() -> list[dict[str, str]]:
 
 @app.get("/api/items")
 async def items() -> list[dict[str, Any]]:
-    """El pool del motor (finales + botas), para el buscador de "¿me conviene este ítem?"."""
-    return sorted(({"id": i.id, "name": i.name, "nameEn": i.name_en, "gold": i.gold,
-                    "image": i.image, "isBoots": i.is_boots} for i in hub().static.items.values()),
-                  key=lambda i: str(i["name"]))
+    """Lo buscable en "¿me conviene este ítem?": el pool del motor + los componentes.
+
+    Los componentes van porque son una compra real: muchas veces no se junta el oro del ítem
+    final y la pregunta es si conviene la pieza (el Orbe del Olvido, no el Morellonomicón).
+    """
+    static = hub().static
+    pool = [{"id": i.id, "name": i.name, "nameEn": i.name_en, "gold": i.gold,
+             "image": i.image, "isBoots": i.is_boots, "isComponent": False}
+            for i in static.items.values()]
+    partes = [{"id": r.id, "name": r.name, "nameEn": r.name_en, "gold": r.gold,
+               "image": r.image, "isBoots": False, "isComponent": True}
+              for r in static.parts() if not r.is_consumable]
+    return sorted(pool + partes, key=lambda i: str(i["name"]))
 
 
 @app.post("/api/evaluate")
@@ -129,24 +138,26 @@ async def evaluate_purchase(body: EvaluateIn) -> dict[str, Any]:
         raise HTTPException(409, "Todavía no sé tu campeón: entra a una partida o usa el modo manual")
     iid = static.ref_id(body.item)
     if iid is None:
-        # Nombre parcial ("rabadon", "espinas"): si hay uno solo se evalúa, si hay varios se preguntan.
-        encontrados = static.search_items(body.item)
+        # Nombre parcial ("rabadon", "olvido"): si hay uno solo se evalúa, si hay varios se preguntan.
+        # El pool va primero: quien escribe "morello" quiere el ítem final, no una de sus piezas.
+        encontrados = static.search_items(body.item) + static.search_refs(body.item)
         if not encontrados:
             raise HTTPException(404, f"No conozco ningún ítem llamado «{body.item}»")
         if len(encontrados) > 1:
             return {"kind": "choices", "query": body.item,
                     "options": [out for i in encontrados[:8] if (out := ref_out(static, i)) is not None]}
         iid = encontrados[0]
-    if iid not in static.items:
-        # Un componente no se puntúa: no es una compra final. Lo útil es decir en qué se convierte.
-        ref = static.refs.get(iid)
-        destinos = [out for i in static.builds_into(iid) if (out := ref_out(static, i)) is not None]
-        return {"kind": "component", "item": ref_out(static, iid),
-                "buildsInto": destinos,
-                "note": ("Es un consumible: no cuenta como ítem de la build."
-                         if ref is not None and ref.is_consumable
-                         else "Es un componente: pregúntame por el ítem final que quieres armar.")}
     s = situation(static, match.me, match.allies, match.enemies, body.mode or h.mode, h.priors)
+    if iid not in static.items:
+        ref = static.refs.get(iid)
+        if ref is None:
+            raise HTTPException(404, f"No conozco ningún ítem llamado «{body.item}»")
+        if ref.is_consumable:
+            # Una poción no se puntúa contra ítems de 3000 de oro: no es una compra de build.
+            return {"kind": "component", "item": ref_out(static, iid), "verdict": None,
+                    "label": "Es un consumible: no cuenta como ítem de la build.",
+                    "reasons": [], "buildsInto": [], "more": 0, "recipe": []}
+        return {"kind": "component", **evaluate_parts(s, ref), "knownEnemies": len(match.enemies)}
     return {"kind": "item", **evaluate(s, static.items[iid]),
             "recipe": recipe_out(static, iid), "knownEnemies": len(match.enemies)}
 

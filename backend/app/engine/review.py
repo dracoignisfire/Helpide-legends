@@ -12,10 +12,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..static_data import Item
+from ..static_data import Item, ItemRef
 from .profiles import ARCHETYPE_LABELS, FRONTLINE, GOLD_VALUE, stat_gold
 from .scoring import (
     DEFENSE_STATS,
+    EFFECT_COUNTERS,
     EXCLUSIVE_STATS,
     MODE_LABELS,
     BuildState,
@@ -24,6 +25,10 @@ from .scoring import (
     is_defensive,
     score_item,
 )
+
+# De peor a mejor: ordenar veredictos es lo que hace "lo accionable primero" y lo que decide
+# si vale la pena mencionar el otro modo.
+VERDICT_ORDER = {"mejorable": 0, "ok": 1, "buena": 2}
 
 # El veredicto es la POSICION del item en el ranking del motor, no su distancia al item #1:
 # comparar contra el mejor hace que todo lo que no sea la primera opcion parezca malo, y entonces
@@ -36,6 +41,9 @@ OK_SHARE = 0.35  # "en la conversacion" = primer tercio del pool (relativo, porq
 BOOTS_GOOD, BOOTS_OK = 1, 2
 # Debajo de esto el ítem casi no aporta stats que el arquetipo aproveche.
 LOW_FIT = 0.4
+# Cuánto tiene que valer el efecto de un componente contra este equipo para que la pieza se
+# compre por sí sola (misma escala que `counter` en scoring: 0.5 ya es un counter claro).
+PART_FX = 0.5
 
 
 def _valued_share(item: Item, ctx: Context) -> float:
@@ -177,8 +185,7 @@ def review_purchases(ctx: Context, owned: list[Item], pool: list[Item]) -> list[
         otros = [o for o in owned if o.id != item.id]
         v = judge(ctx, item, otros, pool_for(ctx, item, pool))
         out.append(_base_out(v, _bought_label(v, ctx)))
-    orden = {"mejorable": 0, "ok": 1, "buena": 2}
-    out.sort(key=lambda r: orden.get(str(r["verdict"]), 9))  # lo peor primero: es lo accionable
+    out.sort(key=lambda r: VERDICT_ORDER.get(str(r["verdict"]), 9))  # lo peor primero: es accionable
     return out
 
 
@@ -192,5 +199,71 @@ def evaluate_item(ctx: Context, item: Item, owned: list[Item], pool: list[Item])
     v = judge(ctx, item, otros, pool_for(ctx, item, pool))
     return {**_base_out(v, _planned_label(v, ctx)),
             "owned": any(o.id == item.id for o in owned),
+            "mode": ctx.mode, "modeLabel": MODE_LABELS[ctx.mode],
+            "archetypeLabel": ARCHETYPE_LABELS[ctx.archetype]}
+
+
+def _part_counters(ctx: Context, ref: ItemRef) -> list[tuple[float, str]]:
+    """Lo que la pieza YA aporta contra este equipo, de mayor a menor."""
+    out = []
+    for fx in sorted(ref.effects):
+        fn = EFFECT_COUNTERS.get(fx)
+        if fn is None:
+            continue
+        value, why = fn(ctx.enemy)
+        if value > 0.05:
+            out.append((value, why))
+    out.sort(key=lambda r: -r[0])
+    return out
+
+
+def _component_label(v: Verdict | None, ctx: Context, ya: str = "") -> str:
+    if ya:
+        # El efecto que importa lo tiene YA la pieza: es el caso de la Cota de Espinas contra un
+        # equipo que se cura. Da igual que el item final no sea el que el motor armaria.
+        destino = f" El ítem final ({v.pick.item.name}) no es lo que armaría." if v is not None else ""
+        return f"Se puede: esta pieza ya te da {ya[:1].lower()}{ya[1:]}.{destino}"
+    if v is None:
+        return "Mejor no: con esta pieza no armas nada que el motor te recomiende"
+    nombre = v.pick.item.name
+    if not v.offered:
+        return f"Mejor no: lleva a {nombre}, y {_por_que_fuera(ctx)}"
+    if v.verdict == "buena":
+        return f"Cómpralo: es el camino a {nombre}, la {v.rank}.ª mejor opción de {v.pool}"
+    if v.verdict == "ok":
+        return f"Se puede: lleva a {nombre}, que va {v.rank}.ª de {v.pool}"
+    return f"Mejor no: lo mejor que armas con él es {nombre}, y va {v.rank}.ª de {v.pool}"
+
+
+def evaluate_component(ctx: Context, ref: ItemRef, destinos: list[Item], owned: list[Item],
+                       pool: list[Item], top: int = 4) -> dict:
+    """Veredicto de un COMPONENTE: vale lo que valga el ítem al que lleva.
+
+    Un componente no se puede puntuar contra el pool (cuesta la mitad y le falta el efecto del
+    ítem final), así que la pregunta útil es otra: ¿lo que armas con esto es lo que el motor te
+    recomendaría? Cada destino se juzga con el mismo `judge()`, así que el veredicto de la pieza
+    no puede contradecir al del ítem final cuando el jugador pregunte por él.
+
+    Lo que sí es propio de la pieza son sus efectos: el Orbe del Olvido ya reduce curación a
+    1600 de oro, y ese es justo el motivo para comprarlo suelto contra un equipo que se cura.
+    """
+    juicios = [judge(ctx, it, [o for o in owned if o.id != it.id], pool_for(ctx, it, pool))
+               for it in destinos]
+    juicios.sort(key=lambda v: (-VERDICT_ORDER[v.verdict], v.rank))
+    mejor = juicios[0] if juicios else None
+    veredicto = mejor.verdict if mejor is not None else "mejorable"
+    fx = _part_counters(ctx, ref)
+    # Una pieza que ya trae el efecto que hace falta vale la compra aunque su item final no sea
+    # el que el motor elegiria: el Ejecutor contra un equipo que se cura se compra y se deja.
+    ya = fx[0][1] if fx and fx[0][0] >= PART_FX and veredicto == "mejorable" else ""
+    # Si el efecto ya lo dice la etiqueta, no se repite abajo como razón.
+    reasons = [f"Ya desde esta pieza: {why[:1].lower()}{why[1:]}" for _, why in (fx[1:] if ya else fx)]
+    if mejor is not None and veredicto != "mejorable" and mejor.pick.item.gold > ref.gold:
+        reasons.append(f"Son {ref.gold} de los {mejor.pick.item.gold} de {mejor.pick.item.name}")
+    return {"verdict": "ok" if ya else veredicto,
+            "label": _component_label(mejor, ctx, ya),
+            "reasons": reasons,
+            "buildsInto": [_base_out(v, _planned_label(v, ctx)) for v in juicios[:top]],
+            "more": max(0, len(juicios) - top),
             "mode": ctx.mode, "modeLabel": MODE_LABELS[ctx.mode],
             "archetypeLabel": ARCHETYPE_LABELS[ctx.archetype]}

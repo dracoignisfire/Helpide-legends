@@ -111,15 +111,19 @@ class ItemRef:
 
     static.items solo tiene los finales (es lo que el motor recomienda), pero para MOSTRAR
     lo que un jugador lleva encima hace falta poder nombrar tambien los componentes.
+    `effects` existe porque hay componentes que ya traen el efecto que importa (el Orbe del
+    Olvido ya reduce curacion): es el motivo real para comprar la pieza suelta.
     """
 
     id: int
     name: str
     gold: int
     image: str
+    name_en: str = ""
     components: tuple[int, ...] = ()
     is_final: bool = False
     is_consumable: bool = False
+    effects: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -143,10 +147,13 @@ class StaticData:
         for it in self.items.values():
             self._item_by_name.setdefault(_norm(it.name_en), it.id)
             self._item_by_name.setdefault(_norm(it.name), it.id)
-        # Los refs solo traen el nombre localizado (Data Dragon no da los dos en la misma copia).
+        # Por id ascendente a proposito: las copias de otros modos (ids de 6 cifras, ver
+        # MODE_VARIANT_ID) comparten nombre con el item base, y el base tiene que ganar.
         self._ref_by_name: dict[str, int] = {}
-        for ref in self.refs.values():
-            self._ref_by_name.setdefault(_norm(ref.name), ref.id)
+        for ref in sorted(self.refs.values(), key=lambda r: r.id):
+            for name in (ref.name, ref.name_en):
+                if name:
+                    self._ref_by_name.setdefault(_norm(name), ref.id)
 
     def champion_key(self, value: Any) -> str | None:
         if value is None or value == "":
@@ -172,7 +179,7 @@ class StaticData:
         """Ítems del pool cuyo nombre CONTIENE el texto, ordenados por nombre.
 
         El jugador escribe "rabadon" o "espinas", no el nombre completo. Solo busca en el pool
-        del motor: para los componentes ya está `ref_id` con el nombre exacto.
+        del motor; los componentes salen de `search_refs`.
         """
         q = _norm(text)
         if len(q) < 3:
@@ -180,6 +187,27 @@ class StaticData:
         return sorted((it.id for it in self.items.values()
                        if q in _norm(it.name) or q in _norm(it.name_en)),
                       key=lambda i: self.items[i].name)
+
+    def parts(self) -> list[ItemRef]:
+        """Lo comprable que NO es del pool del motor: componentes y consumibles.
+
+        Fuera quedan las copias de otros modos (ids de 6 cifras), que repiten nombre con el
+        item base y solo ensuciarian el buscador.
+        """
+        return [r for r in self.refs.values() if r.id not in self.items and r.id < MODE_VARIANT_ID]
+
+    def search_refs(self, text: str) -> list[int]:
+        """Componentes cuyo nombre CONTIENE el texto, los mas caros primero.
+
+        El jugador no siempre quiere el item final: a veces compra solo el Orbe del Olvido para
+        tener la anticuracion ya. Los consumibles van al final: casi nunca son la respuesta.
+        """
+        q = _norm(text)
+        if len(q) < 3:
+            return []
+        hits = [r for r in self.parts()
+                if q in _norm(r.name) or (r.name_en and q in _norm(r.name_en))]
+        return [r.id for r in sorted(hits, key=lambda r: (r.is_consumable, -r.gold, r.name))]
 
     def builds_into(self, component_id: int) -> list[int]:
         """Ítems del pool del motor que llevan ese componente en su receta (a cualquier nivel).
@@ -271,12 +299,14 @@ def build_items(version: str, en: dict, loc: dict | None, overrides: dict) -> di
     return out
 
 
-def build_refs(version: str, en: dict, loc: dict | None) -> dict[int, ItemRef]:
+def build_refs(version: str, en: dict, loc: dict | None, overrides: dict) -> dict[int, ItemRef]:
     """Registro de TODO lo comprable en el mapa 12, sin filtrar componentes ni copias de otros modos.
 
-    Se usa solo para mostrar. `is_final` se decide con los datos del propio item (no tiene mejora
-    comprable), NO por estar en el pool del motor: si no, un item que el motor excluye pero el
-    jugador tiene equipado se pintaria como si fuera un componente.
+    Se usa para mostrar y para juzgar componentes. `is_final` se decide con los datos del propio
+    item (no tiene mejora comprable), NO por estar en el pool del motor: si no, un item que el
+    motor excluye pero el jugador tiene equipado se pintaria como si fuera un componente.
+    Los efectos se sacan del mismo texto y con los mismos overrides que `build_items`: si no,
+    el mismo item podria tener efectos distintos segun por donde se lo mire.
     """
     data_en = en.get("data") or {}
     data_loc = (loc or {}).get("data") or {}
@@ -290,13 +320,17 @@ def build_refs(version: str, en: dict, loc: dict | None) -> dict[int, ItemRef]:
         iid = int(sid)
         tags = set(it.get("tags") or [])
         consumable = bool({"Consumable", "Trinket"} & tags)
+        name_en = it.get("name") or str(iid)
+        ov = overrides.get(name_en) or {}
+        effects = (detect_effects(it.get("description") or "") | set(ov.get("add") or [])
+                   ) - set(ov.get("remove") or [])
         out[iid] = ItemRef(
-            id=iid, name=(data_loc.get(sid) or it).get("name", it.get("name") or str(iid)),
-            gold=int(gold.get("total") or 0),
+            id=iid, name=(data_loc.get(sid) or it).get("name", name_en),
+            gold=int(gold.get("total") or 0), name_en=name_en,
             image=f"{DDRAGON}/cdn/{version}/img/item/{sid}.png",
             components=tuple(int(c) for c in (it.get("from") or []) if str(c).isdigit()),
             is_final=not consumable and not _has_store_upgrade(it, data_en),
-            is_consumable=consumable,
+            is_consumable=consumable, effects=frozenset(effects),
         )
     return out
 
@@ -393,7 +427,7 @@ async def load_static_data(cache_dir: str, locale: str, pinned_version: str = ""
         version=version,
         champions=build_champions(version, champs_en, champs_loc, meraki),
         items=items,
-        refs=build_refs(version, items_en, items_loc),
+        refs=build_refs(version, items_en, items_loc, item_ov),
         champ_overrides=_read_json(DATA_DIR / "champion_overrides.json"),
         core_builds=_read_json(DATA_DIR / "core_builds.json"),
         mayhem_augments=_read_json(DATA_DIR / "mayhem_augments.json"),

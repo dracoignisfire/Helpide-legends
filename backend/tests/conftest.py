@@ -16,18 +16,25 @@ def _item(iid, name, stats, effects=(), boots=False, gold=3000, components=()):
 
 # Componentes y consumibles: no son candidatos para el motor, pero sí hay que poder mostrarlos.
 COMPONENTS = [
-    ItemRef(id=1001, name="Botas", gold=300, image=""),
-    ItemRef(id=1028, name="Cristal de Rubí", gold=400, image=""),
-    ItemRef(id=1036, name="Espada Larga", gold=350, image=""),
-    ItemRef(id=1037, name="Pico", gold=875, image=""),
-    ItemRef(id=2003, name="Poción de Vida", gold=50, image="", is_consumable=True),
+    ItemRef(id=1001, name="Botas", name_en="Boots", gold=300, image=""),
+    ItemRef(id=1028, name="Cristal de Rubí", name_en="Ruby Crystal", gold=400, image=""),
+    ItemRef(id=1036, name="Espada Larga", name_en="Long Sword", gold=350, image=""),
+    ItemRef(id=1037, name="Pico", name_en="Pickaxe", gold=875, image=""),
+    # Un componente que YA trae el efecto del item final: la razon para comprarlo suelto.
+    ItemRef(id=3123, name="Llamado del Ejecutor", name_en="Executioner's Calling", gold=800,
+            image="", effects=frozenset({"grievous"})),
+    # Misma anticuracion, pero su item final es de tanque: la pieza puede valer y el final no.
+    ItemRef(id=3076, name="Cota de Espinas", name_en="Bramble Vest", gold=900, image="",
+            effects=frozenset({"grievous"})),
+    ItemRef(id=2003, name="Poción de Vida", name_en="Health Potion", gold=50, image="",
+            is_consumable=True),
 ]
 
 
 def _refs(items):
     refs = {
-        i.id: ItemRef(id=i.id, name=i.name, gold=i.gold, image=i.image,
-                      components=i.components, is_final=True)
+        i.id: ItemRef(id=i.id, name=i.name, name_en=i.name_en, gold=i.gold, image=i.image,
+                      components=i.components, is_final=True, effects=frozenset(i.effects))
         for i in items
     }
     refs.update({c.id: c for c in COMPONENTS})
@@ -51,10 +58,12 @@ def static() -> StaticData:
     items = [
         _item(1, "Kraken Slayer", {"ad": 45, "as": 40, "ms_pct": 4}, components=(1036, 1037)),
         _item(2, "Infinity Edge", {"ad": 65, "crit": 25}, components=(1037, 1038)),
-        _item(3, "Mortal Reminder", {"ad": 35, "armor_pen": 35, "crit": 25}, ["grievous"]),
+        _item(3, "Mortal Reminder", {"ad": 35, "armor_pen": 35, "crit": 25}, ["grievous"],
+              components=(3123, 1038)),
         _item(4, "Guardian Angel", {"ad": 55, "armor": 45}, ["revive"]),
         _item(5, "Randuin's Omen", {"hp": 350, "armor": 75}, ["anti_crit"], components=(1028,)),
-        _item(6, "Thornmail", {"hp": 150, "armor": 75}, ["grievous", "anti_aa"]),
+        _item(6, "Thornmail", {"hp": 150, "armor": 75}, ["grievous", "anti_aa"],
+              components=(3076,)),
         _item(7, "Force of Nature", {"hp": 400, "mr": 55}),
         _item(8, "Luden's Companion", {"ap": 100, "ah": 10, "mana": 600}),
         _item(9, "Sterak's Gage", {"hp": 400}, ["lifeline"]),
@@ -62,7 +71,8 @@ def static() -> StaticData:
         _item(11, "Phantom Dancer", {"as": 60, "crit": 25, "ms_pct": 10}),
         _item(12, "Bloodthirster", {"ad": 80, "lifesteal": 15}),
         _item(13, "Death's Dance", {"ad": 60, "armor": 50, "ah": 15}),
-        _item(20, "Berserker's Greaves", {"as": 25, "ms": 45}, boots=True, gold=1100),
+        _item(20, "Berserker's Greaves", {"as": 25, "ms": 45}, boots=True, gold=1100,
+              components=(1001,)),
         _item(21, "Plated Steelcaps", {"armor": 25, "ms": 45}, ["anti_aa"], boots=True, gold=1100),
         _item(22, "Mercury's Treads", {"mr": 25, "tenacity": 30, "ms": 45}, boots=True, gold=1100),
     ]

@@ -1,6 +1,6 @@
 """El veredicto de un ítem ANTES de comprarlo. Datos sintéticos, sin red."""
 from app.engine.match import Player
-from app.engine.recommender import evaluate, situation
+from app.engine.recommender import evaluate, evaluate_parts, situation
 from app.engine.review import evaluate_item, review_purchases
 from app.engine.scoring import candidates
 
@@ -93,3 +93,67 @@ def test_el_buscador_ignora_tildes(static):
 
 def test_un_nombre_desconocido_no_resuelve(static):
     assert static.ref_id("Espada de la Nada") is None
+
+
+def test_un_componente_se_juzga_por_lo_que_arma(static):
+    """"No quiero el Morellonomicón entero, solo el Orbe": la pieza vale lo que su destino."""
+    out = evaluate_parts(_sit(static), static.refs[1037])  # Pico: arma Kraken e Infinity Edge
+    assert out["verdict"] == "buena"
+    assert "Cómpralo" in out["label"]
+    nombres = [b["name"] for b in out["buildsInto"]]
+    assert "Infinity Edge" in nombres and "Kraken Slayer" in nombres
+    assert out["verdict"] == out["buildsInto"][0]["verdict"]  # el veredicto es el del mejor destino
+
+
+def test_la_pieza_no_contradice_al_item_final(static):
+    """Si la pieza dijera una cosa y el ítem final otra, el consejo no serviría para nada."""
+    s = _sit(static)
+    mejor = evaluate_parts(s, static.refs[1037])["buildsInto"][0]
+    final = evaluate(s, static.items[int(mejor["id"])])
+    assert (mejor["verdict"], mejor["rank"], mejor["pool"]) == (final["verdict"], final["rank"],
+                                                                final["pool"])
+
+
+def test_avisa_que_la_pieza_ya_trae_el_efecto(static):
+    """El Ejecutor ya reduce curación: ese es el motivo para no esperar al ítem final."""
+    out = evaluate_parts(_sit(static), static.refs[3123])  # enemigos: Soraka + Aatrox se curan
+    assert any("Ya desde esta pieza" in r and "nticuración" in r for r in out["reasons"])
+    assert any("800 de los 3000" in r for r in out["reasons"])  # cuánto falta para el final
+
+
+def test_una_pieza_que_no_lleva_a_nada_recomendado(static):
+    """El Cristal de Rubí solo arma un ítem de tanque: en una tiradora no es el camino."""
+    out = evaluate_parts(_sit(static), static.refs[1028])
+    assert out["verdict"] == "mejorable"
+    assert "Mejor no" in out["label"] and "Randuin" in out["label"]
+
+
+def test_una_pieza_de_botas_se_juzga_contra_botas(static):
+    out = evaluate_parts(_sit(static), static.refs[1001])
+    assert [b["pool"] for b in out["buildsInto"]] == [3]  # las botas del fixture, no el pool
+
+
+def test_busca_piezas_por_pedazo_del_nombre(static):
+    assert static.search_refs("espada") == [1036]
+    assert static.search_refs("ejecutor") == [3123]
+    assert static.search_refs("pickaxe") == [1037]  # también por el nombre en inglés
+    assert static.search_refs("kraken") == []       # los del pool los busca search_items
+    # Los más caros primero: es lo que el jugador está pensando comprar.
+    assert static.search_refs("o")[:1] == []        # muy corto: no se adivina
+
+
+def test_el_componente_tambien_se_encuentra_por_nombre_exacto(static):
+    assert static.ref_id("Llamado del Ejecutor") == 3123
+    assert static.ref_id("executioners calling") == 3123
+
+
+def test_una_pieza_con_el_efecto_que_hace_falta_vale_igual(static):
+    """La Cota de Espinas arma un ítem de tanque, pero su anticuración ya sirve a una tiradora.
+
+    Es la compra real contra un equipo que se cura: se compra la pieza y ahí se queda.
+    """
+    out = evaluate_parts(_sit(static), static.refs[3076])
+    assert out["verdict"] == "ok"
+    assert "esta pieza ya te da" in out["label"]
+    assert "Thornmail" in out["label"]  # sin esconder que el ítem final no es el que armaría
+    assert out["buildsInto"][0]["verdict"] == "mejorable"  # el final sigue diciendo la verdad

@@ -238,6 +238,10 @@ button.part-chip { font-size: 11px; cursor: pointer; }
 }
 .eval-rank .track { flex: 1; max-width: 220px; }
 .eval-modes { margin-top: 12px; }
+/* Los ítems finales que arma una pieza: cada uno con su propio veredicto. */
+.eval-dests { display: flex; flex-direction: column; gap: 7px; margin-top: 13px; }
+.eval-dests .build-item { padding: 8px; }
+.eval-dests button.link strong { font-size: 13.5px; }
 .eval-other {
   margin-top: 10px; background: var(--inset); border: 1px solid var(--line-soft);
   border-radius: var(--r-sm); padding: 9px 11px; font-size: 13px; color: var(--dim);

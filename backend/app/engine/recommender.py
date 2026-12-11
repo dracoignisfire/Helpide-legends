@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from ..static_data import Champion, Item, StaticData
+from ..static_data import Champion, Item, ItemRef, StaticData
 from . import augments as augments_engine
 from .champselect import rank_bench
 from .match import Match, Player
@@ -19,7 +19,7 @@ from .profiles import (
     physical_share,
     team_profile,
 )
-from .review import evaluate_item, review_purchases
+from .review import VERDICT_ORDER, evaluate_component, evaluate_item, review_purchases
 from .scoring import MODE_LABELS, Context, Pick, assemble, best_boots, candidates, situational, weights_for
 from .timeline import Timeline
 
@@ -184,9 +184,21 @@ def evaluate(s: Situation, item: Item) -> dict:
     out = evaluate_item(ctx, item, s.owned_main + s.owned_boots, candidates(ctx))
     octx = s.context(s.other_mode())
     otro = evaluate_item(octx, item, s.owned_main + s.owned_boots, candidates(octx))
-    orden = {"mejorable": 0, "ok": 1, "buena": 2}
-    out["otherMode"] = (otro if orden[str(otro["verdict"])] > orden[str(out["verdict"])] else None)
+    mejora = VERDICT_ORDER[str(otro["verdict"])] > VERDICT_ORDER[str(out["verdict"])]
+    out["otherMode"] = otro if mejora else None
     return out
+
+
+def evaluate_parts(s: Situation, ref: ItemRef) -> dict:
+    """Veredicto de un componente: lo juzga por los ítems finales que arma.
+
+    El jugador no siempre quiere el ítem completo: compra el Orbe del Olvido y sigue jugando.
+    Sin esto la respuesta era "pregúntame por el ítem final", que es justo no responder.
+    """
+    ctx = s.context()
+    destinos = [s.static.items[i] for i in s.static.builds_into(ref.id)]
+    out = evaluate_component(ctx, ref, destinos, s.owned_main + s.owned_boots, candidates(ctx))
+    return {**out, "item": ref_out(s.static, ref.id), "recipe": recipe_out(s.static, ref.id)}
 
 
 def recommend(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
