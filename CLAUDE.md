@@ -2,8 +2,10 @@
 
 ## Qué es
 App local (Docker) que lee una partida de ARAM / ARAM: Mayhem en vivo y recomienda la build para
-contrarrestar al equipo enemigo según el objetivo del jugador: **Aguantar** (`tank`) o **Hacer daño**
-(`damage`). Se ve en http://localhost:8080 en otra pantalla o el celular. Nunca es overlay.
+contrarrestar al equipo enemigo según el objetivo del jugador, uno de cinco (ver MODES en
+engine/scoring.py): **Tanquear** (`tank`), **Luchar** (`bruiser`), **DPS** (`dps`), **Reventar**
+(`burst`) y **Antitanque** (`antitank`). Se ve en http://localhost:8080 en otra pantalla o el
+celular. Nunca es overlay.
 
 ## Reglas no negociables
 1. Solo lectura: GET a la LCU (credenciales del lockfile) y a la Live Client Data API (puerto 2999).
@@ -133,7 +135,17 @@ score = w_off·ofensiva + w_def·defensa + residual + counters + prior
   para primera línea. El aviso "solo el N % de su oro te sirve" se calla cuando el modelo no le da
   la razón: si no, le diría a un campeón cuya R escala con AP que el AP no le sirve.
 - 5 ítems greedy + botas; los ítems ya comprados se fijan primero; penetración % al final del orden.
-- MODE_WEIGHTS: damage {off 1, def .25, off_fx 1, def_fx .55}; tank {off .35, def 1, off_fx .7, def_fx 1}.
+- los cinco objetivos (MODES) no son pesos con nombre distinto: lo que los separa es `window`
+  (cuánto dura la pelea de referencia: Reventar 3 s = un combo, DPS 16 s = autoataques manda) y
+  `target` (contra quién se mide: Reventar apunta al enemigo más blando, Antitanque al más duro,
+  el resto al medio). Así el daño por % de vida, la penetración y la velocidad de ataque cambian
+  de valor solos, sin reglas aparte por modo.
+  `normalize_mode` traduce el id viejo `damage` -> `dps` (hay partidas guardadas con él) y
+  descarta cualquier otro; se aplica en el propio `Context`, así que ningún camino puede colarse.
+  El objetivo sugerido sale del arquetipo (_BY_ARCHETYPE) y se ajusta por el equipo (sin primera
+  línea, te toca tanquear) y por el rival (contra un equipo gordo, antitanque).
+  La tercera build ofrece el CONTRASTE (`contrast_mode`), no "el otro modo", que ya no existe; el
+  evaluador prueba los cuatro restantes y ofrece el que mejor deja al ítem.
 
 ## Comandos
 - docker compose up -d --build            (normal)

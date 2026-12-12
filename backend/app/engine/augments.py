@@ -12,7 +12,7 @@ from typing import Any
 
 from ..static_data import StaticData
 from .profiles import OFFENSE_WEIGHTS, TeamProfile
-from .scoring import MODE_WEIGHTS
+from .scoring import MODES, normalize_mode
 
 # etiqueta -> (texto en la UI, stat equivalente en OFFENSE_WEIGHTS o None)
 TAG_LABELS: dict[str, tuple[str, str | None]] = {
@@ -114,12 +114,12 @@ def _counters(tags: tuple[str, ...], e: TeamProfile) -> list[tuple[float, str]]:
 def rank(offered: list[Offered], static: StaticData, archetype: str, mode: str,
          enemy: TeamProfile) -> list[dict]:
     """Ordena los aumentos ofrecidos; el primero es el recomendado."""
-    m = MODE_WEIGHTS[mode if mode in MODE_WEIGHTS else "damage"]
+    m = MODES[normalize_mode(mode) or "dps"]
     scored: list[tuple[float, dict[str, Any]]] = []
     for o in resolve(offered, load_catalog(static)):
-        parts = ([(v * m["off"], w) for v, w in _offense(o.tags, archetype)]
-                 + [(v * m["def"], w) for v, w in _defense(o.tags, enemy)]
-                 + [(v * m["off_fx"], w) for v, w in _counters(o.tags, enemy)])
+        parts = ([(v * m.off, w) for v, w in _offense(o.tags, archetype)]
+                 + [(v * m.defense, w) for v, w in _defense(o.tags, enemy)]
+                 + [(v * m.off_fx, w) for v, w in _counters(o.tags, enemy)])
         score = round(sum(v for v, _ in parts), 3)
         parts.sort(key=lambda p: -p[0])
         reasons = [w for v, w in parts if v > 0.05][:3]

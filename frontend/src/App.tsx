@@ -92,8 +92,8 @@ export default function App() {
                   <ChampList champs={[state.me]} />
                   <KitPanel kit={rec.kit} />
                 </div>
-                <ModeSelector mode={state.mode} confirmed={state.modeConfirmed} suggested={rec.suggestedMode}
-                  reason={rec.suggestedReason} onChoose={chooseMode} />
+                <ModeSelector modes={state.modes} mode={state.mode} confirmed={state.modeConfirmed}
+                  suggested={rec.suggestedMode} reason={rec.suggestedReason} onChoose={chooseMode} />
               </Section>
 
               <Section id="enemigo" eyebrow="Análisis" title="A quién te enfrentas">
@@ -155,7 +155,7 @@ export default function App() {
               <Section id="revision" eyebrow="Revisión" title="Lo que llevas y lo que piensas">
                 <div className="duo">
                   <PurchaseReview purchases={rec.purchases} />
-                  <ItemEvaluator />
+                  <ItemEvaluator modes={state.modes} />
                 </div>
               </Section>
             </div>

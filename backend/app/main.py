@@ -5,7 +5,7 @@ import asyncio
 import contextlib
 import logging
 from contextlib import asynccontextmanager
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +16,7 @@ from .config import settings
 from .engine.augments import Offered, load_catalog, tag_vocabulary
 from .engine.match import Match, Player
 from .engine.recommender import evaluate, evaluate_parts, recipe_out, ref_out, situation
+from .engine.scoring import MODES, normalize_mode
 from .history import History
 from .live.hub import Hub
 from .live.sources import PushSource, RawSnapshot, make_source
@@ -62,7 +63,7 @@ def hub() -> Hub:
 
 
 class ModeIn(BaseModel):
-    mode: Literal["tank", "damage"]
+    mode: str
 
 
 class ManualIn(BaseModel):
@@ -75,7 +76,7 @@ class ManualIn(BaseModel):
 class EvaluateIn(BaseModel):
     item: str = Field(min_length=1, max_length=80)
     # Opcional: "¿y si fuera a aguantar?" sin cambiar el objetivo de la partida.
-    mode: Literal["tank", "damage"] | None = None
+    mode: str | None = None
 
 
 class AugmentIn(BaseModel):
@@ -102,7 +103,10 @@ async def get_state() -> dict[str, Any]:
 
 @app.post("/api/mode")
 async def set_mode(body: ModeIn) -> dict[str, Any]:
-    await hub().set_mode(body.mode)
+    modo = normalize_mode(body.mode)
+    if modo is None:
+        raise HTTPException(422, f"Objetivo desconocido: «{body.mode}». Son: {', '.join(MODES)}")
+    await hub().set_mode(modo)
     return hub().state
 
 
@@ -147,6 +151,8 @@ async def evaluate_purchase(body: EvaluateIn) -> dict[str, Any]:
             return {"kind": "choices", "query": body.item,
                     "options": [out for i in encontrados[:8] if (out := ref_out(static, i)) is not None]}
         iid = encontrados[0]
+    if body.mode and normalize_mode(body.mode) is None:
+        raise HTTPException(422, f"Objetivo desconocido: «{body.mode}». Son: {', '.join(MODES)}")
     s = situation(static, match.me, match.allies, match.enemies, body.mode or h.mode, h.priors)
     if iid not in static.items:
         ref = static.refs.get(iid)
@@ -261,8 +267,11 @@ async def ws_endpoint(websocket: WebSocket) -> None:
         await websocket.send_json(h.state)
         while True:
             msg = await websocket.receive_json()
-            if isinstance(msg, dict) and msg.get("type") == "mode" and msg.get("mode") in ("tank", "damage"):
-                await h.set_mode(msg["mode"])
+            # Se guarda el id ya traducido: una pestaña vieja manda "damage" y el estado tiene
+            # que salir con "dps", o la UI nueva no sabria que boton pintar activo.
+            modo = normalize_mode(str(msg.get("mode") or "")) if isinstance(msg, dict) else None
+            if isinstance(msg, dict) and msg.get("type") == "mode" and modo is not None:
+                await h.set_mode(modo)
     except WebSocketDisconnect:
         pass
     except Exception:  # noqa: BLE001

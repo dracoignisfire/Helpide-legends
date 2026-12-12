@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..static_data import Champion, Item, StaticData
-from .damage import base_sheet
+from .damage import Target, base_sheet
 from .match import Player
 
 GOLD_VALUE: dict[str, float] = {
@@ -167,6 +167,11 @@ class TeamProfile:
     hp: float = 0.0
     armor: float = 0.0
     mr: float = 0.0
+    # Contra quien se mide, segun el objetivo del jugador: el medio, el mas duro (para partir
+    # tanques) y el mas blando (para reventar). Los tres salen de sus campeones y de sus items.
+    foe_avg: Target = field(default_factory=Target)
+    foe_tanky: Target = field(default_factory=Target)
+    foe_squishy: Target = field(default_factory=Target)
     size: int = 0
     top: dict[str, list[str]] = field(default_factory=dict)
 
@@ -198,6 +203,15 @@ def enemy_conditions(tp: TeamProfile) -> set[str]:
     return out
 
 
+def _foe(c: Champion, items: list[Item]) -> Target:
+    """Un enemigo concreto: su vida y sus resistencias al nivel de referencia, con sus items."""
+    sheet = base_sheet(c)
+    return Target(hp=sheet.get("hp") + sum(i.stats.get("hp", 0.0) for i in items),
+                  armor=sheet.get("armor") + sum(i.stats.get("armor", 0.0) for i in items),
+                  mr=sheet.get("mr") + sum(i.stats.get("mr", 0.0) for i in items),
+                  name=c.name)
+
+
 def team_profile(players: list[Player], static: StaticData) -> TeamProfile:
     rows = []
     for p in players:
@@ -222,8 +236,11 @@ def team_profile(players: list[Player], static: StaticData) -> TeamProfile:
         tp.top[dim] = [name for v, name in sorted(values, key=lambda x: -x[0]) if v >= 0.5][:3]
     tp.bonus_armor = sum(i.stats.get("armor", 0) for _, _, its in rows for i in its) / n
     tp.bonus_mr = sum(i.stats.get("mr", 0) for _, _, its in rows for i in its) / n
-    for key, stat in (("hp", "hp"), ("armor", "armor"), ("mr", "mr")):
-        base = sum(base_sheet(c).get(stat) for c, _, _ in rows) / n
-        bought = sum(i.stats.get(stat, 0.0) for _, _, its in rows for i in its) / n
-        setattr(tp, key, round(base + bought, 1))
+    fichas = [_foe(c, its) for c, _, its in rows]
+    tp.hp = round(sum(f.hp for f in fichas) / n, 1)
+    tp.armor = round(sum(f.armor for f in fichas) / n, 1)
+    tp.mr = round(sum(f.mr for f in fichas) / n, 1)
+    tp.foe_avg = Target(hp=tp.hp, armor=tp.armor, mr=tp.mr, name="el enemigo medio")
+    tp.foe_tanky = max(fichas, key=lambda f: f.effective_hp)
+    tp.foe_squishy = min(fichas, key=lambda f: f.effective_hp)
     return tp

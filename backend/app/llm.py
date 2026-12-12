@@ -15,7 +15,7 @@ def build_prompt(state: dict) -> str:
     picks = ([build["boots"]] if build.get("boots") else []) + build.get("items", [])
     lines = "\n".join(f"- {p['name']}: {'; '.join(p['reasons']) or 'stats'}" for p in picks)
     profile = "; ".join((rec.get("enemyProfile") or {}).get("highlights", []))
-    goal = "aguantar" if rec.get("mode") == "tank" else "hacer daño"
+    goal = str(rec.get("modeLabel") or "hacer daño").lower()
     return (
         "Eres un coach de League of Legends experto en ARAM. Responde en español, máximo 6 viñetas cortas.\n"
         f"Juego {me} ({rec.get('archetypeLabel', '')}) y quiero {goal}.\n"

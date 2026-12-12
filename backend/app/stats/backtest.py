@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from ..config import settings
 from ..engine.match import Player
 from ..engine.recommender import recommend
+from ..engine.scoring import MODES
 from ..static_data import StaticData, load_static_data
 from .db import connect, iter_matches
 from .priors import SqlitePriors
@@ -148,7 +149,7 @@ async def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--match", type=int, default=4, dest="threshold",
                         help="coincidencias mínimas de 6 para contar como 'sigue la recomendación'")
     parser.add_argument("--duration", default=None, help="rango en segundos, p. ej. 900-1500")
-    parser.add_argument("--mode", choices=["tank", "damage"], default=None,
+    parser.add_argument("--mode", choices=list(MODES), default=None,
                         help="forzar un objetivo; por defecto usa el que sugiere el motor")
     parser.add_argument("--champion", default=None, help="un solo campeón (id de Data Dragon)")
     parser.add_argument("--per-champion", action="store_true")

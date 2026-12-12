@@ -39,9 +39,14 @@ from ..static_data import Champion
 
 # Nivel de referencia: en ARAM las peleas de verdad pasan con las básicas al máximo y ~13 de nivel.
 LEVEL = 13
-# Pelea de referencia en segundos: fija cuántas veces entra cada habilidad según su cooldown.
+# Pelea de referencia en segundos: fija cuántas veces entra cada habilidad según su cooldown, y
+# cuánto pesan los autoataques. Cada objetivo del jugador usa la suya (ver MODES en scoring.py):
+# reventar a alguien son ~3 s y una pelea de DPS sostenido, el doble de esta.
 WINDOW = 10.0
 MAX_CASTS = 3.0
+# En una pelea lanzas cada habilidad al menos una vez, aunque su cooldown sea más largo que la
+# ventana: por eso las definitivas cuentan completas y no en proporción.
+MIN_CASTS = 1.0
 # Parte de la pelea en la que de verdad estás pegando autoataques: nadie se queda quieto diez
 # segundos golpeando. Es el mismo supuesto para todos los campeones, así que no cambia el orden
 # entre ellos; lo que diferencia a un tirador de un mago son sus stats y sus ratios, no esto.
@@ -83,11 +88,21 @@ class Sheet:
 
 @dataclass(frozen=True)
 class Target:
-    """El enemigo medio contra el que se mide: su vida y sus resistencias reales."""
+    """El enemigo contra el que se mide: su vida y sus resistencias reales.
+
+    Según el objetivo del jugador no es el mismo rival: quien quiere reventar mira al más blando
+    y quien va a partir tanques, al más duro (ver `TeamProfile.foe_*`).
+    """
 
     hp: float = 2000.0
     armor: float = 70.0
     mr: float = 60.0
+    name: str = ""
+
+    @property
+    def effective_hp(self) -> float:
+        """Vida efectiva contra daño mixto: con esto se decide quién es el duro y quién el blando."""
+        return self.hp * (1 + (self.armor + self.mr) / 2 / RESIST_BASE)
 
 
 @dataclass(frozen=True)
@@ -143,11 +158,13 @@ def _mitigation(dtype: str, sheet: Sheet, target: Target) -> float:
     return physical_mult(sheet, target) if dtype == "physical" else magic_mult(sheet, target)
 
 
-def ability_damage(ability: Ability, sheet: Sheet, target: Target, bonus_ad: float) -> float:
-    """Daño de UNA habilidad en la pelea de referencia, ya mitigado.
+def ability_damage(ability: Ability, sheet: Sheet, target: Target, bonus_ad: float,
+                   window: float = WINDOW) -> float:
+    """Daño de UNA habilidad en una pelea de `window` segundos, ya mitigado.
 
-    El cooldown decide cuántas veces entra: una habilidad de 4 s pega 2,5 veces en 10 s y una
-    definitiva de 45 s, media. Por eso la aceleración de habilidad tiene valor real y medible.
+    El cooldown decide cuántas veces entra: una de 4 s pega 2,5 veces en 10 s, y una definitiva
+    de 45 s entra una sola (MIN_CASTS). Por eso la aceleración de habilidad tiene valor real y
+    medible, y por eso una ventana corta (reventar) premia el combo y no la velocidad de ataque.
     """
     r = ability.ratios
     raw = (ability.flat
@@ -160,20 +177,21 @@ def ability_damage(ability: Ability, sheet: Sheet, target: Target, bonus_ad: flo
            + r.get("target_hp", 0.0) / 100 * target.hp
            + r.get("target_missing", 0.0) / 100 * target.hp * MISSING_HP)
     cd = ability.cd / (1 + sheet.get("ah") / 100) if ability.haste else ability.cd
-    casts = min(MAX_CASTS, WINDOW / max(cd, 1.0))
+    casts = max(MIN_CASTS, min(MAX_CASTS, window / max(cd, 1.0)))
     return raw * casts * _mitigation(ability.dtype, sheet, target)
 
 
-def output(kit: ChampionKit, sheet: Sheet, target: Target, base_ad: float) -> Output:
-    """Daño total en la pelea de referencia: autoataques + habilidades.
+def output(kit: ChampionKit, sheet: Sheet, target: Target, base_ad: float,
+           window: float = WINDOW) -> Output:
+    """Daño total en una pelea de `window` segundos: autoataques + habilidades.
 
     `base_ad` es el AD del campeón sin ítems, porque los ratios de "bonus AD" solo cuentan el AD
     que ponen los ítems: sin eso un ítem sin AD parecería escalar la R de Zed.
     """
     autos = (sheet.get("ad") * sheet.attack_speed * sheet.crit_mult
-             * physical_mult(sheet, target) * WINDOW * AUTO_UPTIME)
+             * physical_mult(sheet, target) * window * AUTO_UPTIME)
     bonus_ad = max(0.0, sheet.get("ad") - base_ad)
-    spells = sum(ability_damage(a, sheet, target, bonus_ad) for a in kit.abilities)
+    spells = sum(ability_damage(a, sheet, target, bonus_ad, window) for a in kit.abilities)
     return Output(autos=autos, abilities=spells)
 
 
@@ -222,7 +240,7 @@ class Gain:
 
 
 def gain_of(kit: ChampionKit, base: Sheet, current: Sheet, item_stats: Mapping[str, float],
-            target: Target, ad_share: float, ap_share: float) -> Gain:
+            target: Target, ad_share: float, ap_share: float, window: float = WINDOW) -> Gain:
     """Cuánto suma el ítem SOBRE lo que ya llevas, medido contra el campeón sin ítems.
 
     `current` ya incluye los ítems de la build, así que la cuenta es la sinergia: el mismo ítem
@@ -230,12 +248,13 @@ def gain_of(kit: ChampionKit, base: Sheet, current: Sheet, item_stats: Mapping[s
     """
     base_ad = base.get("ad")
     after = current.plus(item_stats)
-    o_before, o_after = (output(kit, current, target, base_ad),
-                         output(kit, after, target, base_ad))
-    o_ref = output(kit, base, target, base_ad).total or 1.0
+    o_before, o_after = (output(kit, current, target, base_ad, window),
+                         output(kit, after, target, base_ad, window))
+    o_base = output(kit, base, target, base_ad, window)
+    o_ref = o_base.total or 1.0
     e_before = ehp(current, ad_share, ap_share, kit, o_before)
     e_after = ehp(after, ad_share, ap_share, kit, o_after)
-    e_ref = ehp(base, ad_share, ap_share, kit, output(kit, base, target, base_ad)) or 1.0
+    e_ref = ehp(base, ad_share, ap_share, kit, o_base) or 1.0
     return Gain(damage=(o_after.total - o_before.total) / o_ref,
                 survival=(e_after - e_before) / e_ref,
                 damage_now=(o_after.total - o_before.total) / (o_before.total or 1.0),

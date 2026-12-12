@@ -1,4 +1,10 @@
-export type Mode = "tank" | "damage";
+/** Los cinco objetivos. El catálogo con etiquetas e iconos viene del motor (`AppState.modes`):
+ *  aquí solo viven los ids, que son los que el motor acepta. "damage" era el id del único modo
+ *  de daño cuando había dos; el backend lo sigue aceptando como "dps". */
+export type Mode = "tank" | "bruiser" | "dps" | "burst" | "antitank";
+
+/** Un objetivo tal como lo describe el motor, para pintar el selector sin repetir textos. */
+export interface ModeInfo { id: Mode; label: string; icon: string; hint: string; }
 export type Dim = "healing" | "shields" | "cc" | "burst" | "poke" | "tank" | "autos" | "crit";
 export type VerdictKind = "buena" | "ok" | "mejorable";
 
@@ -67,6 +73,7 @@ export interface Champ {
 
 export interface Recommendation {
   mode: Mode; suggestedMode: Mode; suggestedReason: string; archetype: string; archetypeLabel: string;
+  modeLabel: string;
   builds: Build[]; situational: ItemPick[]; nextItem: ItemPick | null;
   /** Con qué escala tu campeón: se muestra una vez, no en cada ítem. */
   kit: KitSummary;
@@ -157,6 +164,8 @@ export interface AugmentTag { tag: string; label: string; }
 export interface AugmentsMeta { tags: AugmentTag[]; catalog: { name: string; tags: string[] }[]; }
 
 export interface AppState {
+  /** El catálogo de objetivos, en el orden en que se enseñan. */
+  modes: ModeInfo[];
   status: "waiting" | "loading" | "champ_select" | "in_game" | "manual";
   patch: string; isAram: boolean; isMayhem: boolean; gameMode: string | null; queueId: number | null;
   mode: Mode | null; modeConfirmed: boolean; me: Champ | null; allies: Champ[]; enemies: Champ[];

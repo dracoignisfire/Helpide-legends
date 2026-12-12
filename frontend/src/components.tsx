@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type {
   AugmentPick, AugmentsMeta, BenchPick, Build, Champ, ComponentAnswer, Dim, EvaluateAnswer,
   Evaluation, GameSummary, GameTimeline, ItemBrief, ItemHead, ItemOption, ItemVerdict, ItemWhy,
-  KitSummary, Mode, Profile, Purchase, SavedGame, SynergyLink, TimelineEvent, VerdictKind,
+  KitSummary, Mode, ModeInfo, Profile, Purchase, SavedGame, SynergyLink, TimelineEvent, VerdictKind,
 } from "./types";
 
 type AnyItem = ItemHead & { isComponent?: boolean; owned?: boolean };
@@ -146,24 +146,30 @@ export function ItemRecipe({ parts }: { parts: ItemBrief[] }) {
   );
 }
 
+/** Los objetivos con los que el motor decide. El catálogo (etiqueta, icono y para qué sirve)
+ *  lo manda el backend: así agregar un objetivo no obliga a tocar la UI. */
 export function ModeSelector(props: {
-  mode: Mode | null; confirmed: boolean; suggested: Mode; reason: string; onChoose: (m: Mode) => void;
+  modes: ModeInfo[]; mode: Mode | null; confirmed: boolean; suggested: Mode; reason: string;
+  onChoose: (m: Mode) => void;
 }) {
-  const { mode, confirmed, suggested, reason, onChoose } = props;
-  const options: [Mode, string, string][] = [["tank", "🛡️", "Aguantar"], ["damage", "⚔️", "Hacer daño"]];
+  const { modes, mode, confirmed, suggested, reason, onChoose } = props;
+  const elegido = modes.find((m) => m.id === mode);
   return (
     <div className={`card mode${confirmed ? "" : " ask"}`}>
-      <h2>{confirmed ? "Tu objetivo" : "¿Quieres aguantar o hacer daño?"}</h2>
+      <h2>{confirmed ? `Tu objetivo · ${elegido?.label ?? ""}` : "¿Qué quieres hacer en esta partida?"}</h2>
       <div className="mode-buttons">
-        {options.map(([m, ico, label]) => (
-          <button key={m} className={`mode-btn${mode === m ? " active" : ""}`} onClick={() => onChoose(m)}>
-            <span className="ico">{ico}</span>
-            {label}
-            {suggested === m && <span className="hint">sugerido</span>}
+        {modes.map((m) => (
+          <button key={m.id} className={`mode-btn${mode === m.id ? " active" : ""}`}
+            title={m.hint} onClick={() => onChoose(m.id)}>
+            <span className="ico">{m.icon}</span>
+            <span className="mode-name">{m.label}</span>
+            {suggested === m.id && <span className="hint">sugerido</span>}
           </button>
         ))}
       </div>
-      <p className="muted small nomargin">{reason}</p>
+      <p className="muted small nomargin">
+        {elegido ? `${elegido.hint}. ` : ""}{reason}
+      </p>
     </div>
   );
 }
@@ -471,8 +477,6 @@ export function ManualPanel({ active }: { active: boolean }) {
 const VERDICT_LABEL: Record<VerdictKind, string> = {
   buena: "buena compra", ok: "sirve", mejorable: "había mejor",
 };
-const MODE_LABEL: Record<Mode, string> = { tank: "aguantar", damage: "hacer daño" };
-
 function VerdictChip({ verdict }: { verdict: VerdictKind }) {
   return <span className={`verdict ${verdict}`}>{VERDICT_LABEL[verdict]}</span>;
 }
@@ -535,7 +539,7 @@ const sinTildes = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
 /** "¿Me conviene este ítem?": lo juzga ANTES de comprarlo, con el mismo motor que la build. */
-export function ItemEvaluator() {
+export function ItemEvaluator({ modes }: { modes: ModeInfo[] }) {
   const [options, setOptions] = useState<ItemOption[]>([]);
   const [query, setQuery] = useState("");
   const [asked, setAsked] = useState("");
@@ -640,9 +644,9 @@ export function ItemEvaluator() {
       {answer && "mode" in answer && answer.mode && (
         <div className="row small eval-modes">
           <span className="muted">Juzgarlo como:</span>
-          {(["damage", "tank"] as Mode[]).map((m) => (
-            <button key={m} className={`chip${answer.mode === m ? " on" : ""}`}
-              onClick={() => void evaluar(asked, m)}>{MODE_LABEL[m]}</button>
+          {modes.map((m) => (
+            <button key={m.id} className={`chip${answer.mode === m.id ? " on" : ""}`} title={m.hint}
+              onClick={() => void evaluar(asked, m.id)}>{m.label}</button>
           ))}
         </div>
       )}
@@ -718,7 +722,7 @@ function EvaluationResult({ ev, onPick }: { ev: Evaluation; onPick: (name: strin
       </div>
       {ev.otherMode && (
         <p className="eval-other">
-          Si tu objetivo fuera {MODE_LABEL[ev.otherMode.mode]}, sería{" "}
+          Con el objetivo <strong>{ev.otherMode.modeLabel}</strong> sería{" "}
           <strong>{VERDICT_LABEL[ev.otherMode.verdict]}</strong>: puesto {ev.otherMode.rank} de{" "}
           {ev.otherMode.pool}.
         </p>

@@ -12,7 +12,6 @@ from .priors import PriorResult, Priors
 from .profiles import (
     ARCHETYPE_LABELS,
     FRONTLINE,
-    SQUISHY,
     TeamProfile,
     archetype_of,
     enemy_conditions,
@@ -20,7 +19,19 @@ from .profiles import (
     team_profile,
 )
 from .review import VERDICT_ORDER, evaluate_component, evaluate_item, review_purchases
-from .scoring import MODE_LABELS, Context, Pick, assemble, best_boots, candidates, situational, weights_for
+from .scoring import (
+    MODE_LABELS,
+    MODES,
+    Context,
+    Pick,
+    assemble,
+    best_boots,
+    candidates,
+    is_damage_mode,
+    normalize_mode,
+    situational,
+    weights_for,
+)
 from .synergy import explain, kit_summary
 from .timeline import Timeline
 
@@ -31,18 +42,40 @@ _PROFILE_LABELS = {
 }
 
 
-def suggest_mode(archetype: str, allies: list[Player], static: StaticData) -> tuple[str, str]:
+# El objetivo que le pega a cada arquetipo, con el motivo que se le ensena al jugador.
+# Es el punto de partida; abajo se ajusta por lo que tenga el equipo y por lo duro que sea el
+# enemigo, que es lo que de verdad decide en ARAM.
+_BY_ARCHETYPE: dict[str, tuple[str, str]] = {
+    "marksman": ("dps", "Tu daño está en los autoataques: rindes en peleas largas."),
+    "on_hit": ("dps", "Vives de pegar seguido: velocidad de ataque y efectos al impactar."),
+    "ad_assassin": ("burst", "Tu negocio es matar antes de que te respondan."),
+    "ap_assassin": ("burst", "Tu negocio es matar antes de que te respondan."),
+    "ap_mage": ("burst", "Tu daño entra de golpe, con el combo."),
+    "ad_caster": ("burst", "Tu daño entra de golpe, con el combo."),
+    "ad_bruiser": ("bruiser", "Peleas de cerca: necesitas pegar y aguantar a la vez."),
+    "ap_bruiser": ("bruiser", "Peleas de cerca: necesitas pegar y aguantar a la vez."),
+    "tank": ("tank", "Eres la primera línea del equipo."),
+    "enchanter": ("tank", "Si sobrevives, tu equipo sigue curado y con escudos."),
+}
+# Desde aqui el equipo enemigo es lo bastante gordo como para que convenga ir a partirlo.
+TANKY_ENEMY = 0.6
+
+
+def suggest_mode(archetype: str, allies: list[Player], static: StaticData,
+                 enemy: TeamProfile | None = None) -> tuple[str, str]:
+    """Qué objetivo tiene sentido para este campeón, este equipo y este rival."""
     frontline = [c.name for p in allies
                  if (c := static.champions.get(p.key)) and archetype_of(c, static) in FRONTLINE]
-    if archetype == "tank":
-        if len(frontline) >= 2:
-            return "damage", f"Ya tienen primera línea ({', '.join(frontline)}): puedes ir a daño."
-        return "tank", "Eres la primera línea del equipo."
+    mode, reason = _BY_ARCHETYPE.get(archetype, ("dps", "Tu campeón rinde haciendo daño."))
+    if archetype == "tank" and len(frontline) >= 2:
+        return "bruiser", f"Ya tienen primera línea ({', '.join(frontline)}): puedes pegar más."
     if archetype in FRONTLINE and not frontline:
         return "tank", "Tu equipo no tiene primera línea: te toca aguantar."
-    if archetype in SQUISHY:
-        return "damage", "Tu campeón rinde más haciendo daño desde atrás."
-    return "damage", f"Ya tienen quien aguante ({', '.join(frontline)})."
+    # Contra cinco gordos, reventar a uno no pasa: hay que derretirlos.
+    if enemy is not None and enemy.tank >= TANKY_ENEMY and mode in ("burst", "dps", "bruiser"):
+        quien = ", ".join(enemy.top.get("tank") or []) or "el equipo enemigo"
+        return "antitank", f"El enemigo tiene mucha vida ({quien}): hay que derretirlos."
+    return mode, reason
 
 
 def priors_for(static: StaticData, key: str) -> dict[int, float]:
@@ -170,15 +203,26 @@ class Situation:
     owned_boots: list[Item]
 
     def context(self, mode: str | None = None) -> Context:
-        m = mode if mode in MODE_LABELS else self.mode
+        m = normalize_mode(mode) or self.mode
         return Context(static=self.static, me=self.champ, archetype=self.archetype, mode=m,
                        enemy=self.enemy, ally=self.ally,
                        weights=weights_for(self.archetype, m, self.physical),
                        priors=self.priors.weights, prior_reasons=self.priors.reasons,
                        pool_ids=self.priors.pool_ids)
 
-    def other_mode(self) -> str:
-        return "damage" if self.mode == "tank" else "tank"
+    def contrast_mode(self) -> str:
+        """El objetivo opuesto al activo, para la tercera build ("si prefieres...").
+
+        Con cinco objetivos no hay "el otro", así que se ofrece el contraste útil: si estás
+        pegando, cómo sería aguantando; si estás aguantando, el modo de daño que le pega a tu
+        campeón.
+        """
+        if is_damage_mode(self.mode):
+            return "tank"
+        return self.suggested if is_damage_mode(self.suggested) else "dps"
+
+    def other_modes(self) -> list[str]:
+        return [m for m in MODES if m != self.mode]
 
 
 def situation(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
@@ -186,12 +230,12 @@ def situation(static: StaticData, me: Player, allies: list[Player], enemies: lis
     champ = static.champions[me.key]
     arche = archetype_of(champ, static)
     enemy, ally = team_profile(enemies, static), team_profile(allies, static)
-    suggested, reason = suggest_mode(arche, allies, static)
+    suggested, reason = suggest_mode(arche, allies, static, enemy)
     data = priors.for_champion(static.version, champ.key, enemy_conditions(enemy)) if priors else None
     data = data or PriorResult(weights=priors_for(static, champ.key))
     owned = [static.items[i] for i in me.items if i in static.items]
     return Situation(static=static, champ=champ, archetype=arche,
-                     mode=mode if mode in MODE_LABELS else suggested,
+                     mode=normalize_mode(mode) or suggested,
                      suggested=suggested, reason=reason, enemy=enemy, ally=ally,
                      physical=physical_share(champ, static), priors=data,
                      owned_main=[i for i in owned if not i.is_boots],
@@ -199,17 +243,24 @@ def situation(static: StaticData, me: Player, allies: list[Player], enemies: lis
 
 
 def evaluate(s: Situation, item: Item) -> dict:
-    """Veredicto de un ítem en el modo activo, y en el otro modo si ahí sería mejor.
+    """Veredicto de un ítem en el objetivo activo y, si en otro sería mejor, en el mejor de ellos.
 
     Lo segundo es la respuesta a "¿y si me lo compro igual?": muchas veces el ítem no es malo,
-    es que no encaja con el objetivo que elegiste.
+    es que no encaja con el objetivo que elegiste. Con cinco objetivos se prueban todos y se
+    ofrece el que mejor lo deja (a igualdad de veredicto, el de mejor puesto).
     """
     ctx = s.context()
-    out = evaluate_item(ctx, item, s.owned_main + s.owned_boots, candidates(ctx))
-    octx = s.context(s.other_mode())
-    otro = evaluate_item(octx, item, s.owned_main + s.owned_boots, candidates(octx))
-    mejora = VERDICT_ORDER[str(otro["verdict"])] > VERDICT_ORDER[str(out["verdict"])]
-    out["otherMode"] = otro if mejora else None
+    owned = s.owned_main + s.owned_boots
+    out = evaluate_item(ctx, item, owned, candidates(ctx))
+    otros = []
+    for modo in s.other_modes():
+        octx = s.context(modo)
+        otros.append(evaluate_item(octx, item, owned, candidates(octx)))
+    otros.sort(key=lambda o: (-VERDICT_ORDER[str(o["verdict"])], int(o["rank"])))
+    mejor = otros[0] if otros else None
+    mejora = (mejor is not None
+              and VERDICT_ORDER[str(mejor["verdict"])] > VERDICT_ORDER[str(out["verdict"])])
+    out["otherMode"] = mejor if mejora else None
     return out
 
 
@@ -252,7 +303,7 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
         if {p.item.id for p in variant} != {p.item.id for p in main}:
             builds.append(build_out(static, f"Opción B · {MODE_LABELS[active]} (variante)",
                                     best_boots(ctx, owned_boots), variant, ctx))
-    other = s.other_mode()
+    other = s.contrast_mode()
     octx = s.context(other)
     builds.append(build_out(static, f"Si prefieres {MODE_LABELS[other].lower()}",
                             best_boots(octx, owned_boots), assemble(octx, candidates(octx), owned_main),
@@ -260,6 +311,7 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
     return {
         "mode": active, "suggestedMode": s.suggested, "suggestedReason": s.reason,
         "archetype": s.archetype, "archetypeLabel": ARCHETYPE_LABELS[s.archetype], "builds": builds,
+        "modeLabel": MODE_LABELS[active],
         # Con que escala el campeon: se ensena una vez, no en cada item.
         "kit": kit_summary(ctx),
         "situational": [pick_out(static, p, explain(ctx, p.item, owned_main + owned_boots))
@@ -295,6 +347,9 @@ def build_state(match: Match, static: StaticData, mode: str | None,
                 augments: list[augments_engine.Offered] | None = None,
                 priors: Priors | None = None, timeline: Timeline | None = None) -> dict:
     state: dict = {
+        # El catalogo de objetivos sale del motor, no de la UI: si se agrega uno, aparece solo.
+        "modes": [{"id": key, "label": spec.label, "icon": spec.icon, "hint": spec.hint}
+                  for key, spec in MODES.items()],
         "status": match.phase, "patch": static.version, "isAram": match.is_aram, "isMayhem": match.is_mayhem,
         "gameMode": match.game_mode, "queueId": match.queue_id, "mode": mode,
         "modeConfirmed": mode is not None, "me": None, "allies": [], "enemies": [], "bench": [],

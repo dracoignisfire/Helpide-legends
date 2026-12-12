@@ -19,10 +19,12 @@ from .scoring import (
     EFFECT_COUNTERS,
     EXCLUSIVE_STATS,
     MODE_LABELS,
+    MODES,
     BuildState,
     Context,
     Pick,
     fit_share,
+    is_damage_mode,
     is_defensive,
     score_item,
 )
@@ -80,10 +82,10 @@ def _warnings(item: Item, ctx: Context, others: list[Item], pick: Pick) -> list[
         out.append(f"Su efecto ya lo tenías con {quien}: el segundo aporta poco")
     if any(item.stats.get(k) and any(o.stats.get(k) for o in others) for k in EXCLUSIVE_STATS):
         out.append("Dos ítems de penetración porcentual se pisan entre sí")
-    if ctx.mode == "damage" and is_defensive(item) and ctx.archetype not in FRONTLINE:
-        out.append("Es un ítem defensivo y elegiste hacer daño")
-    if ctx.mode == "tank" and stat_gold(item.stats, DEFENSE_STATS) == 0:
-        out.append("No da nada de resistencias y elegiste aguantar")
+    if is_damage_mode(ctx.mode) and is_defensive(item) and ctx.archetype not in FRONTLINE:
+        out.append(f"Es un ítem defensivo y elegiste {MODES[ctx.mode].verb}")
+    if not is_damage_mode(ctx.mode) and stat_gold(item.stats, DEFENSE_STATS) == 0:
+        out.append(f"No da nada de resistencias y elegiste {MODES[ctx.mode].verb}")
     if pick.counter <= 0.05 and not item.is_boots:
         out.append("No aporta nada específico contra este equipo enemigo")
     return out

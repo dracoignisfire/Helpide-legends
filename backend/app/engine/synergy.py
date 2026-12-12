@@ -66,6 +66,11 @@ SCALING_LABELS = {"ap": "AP", "bonus_ad": "AD de ítems", "ad": "AD total", "own
                   "target_missing": "vida que le falta al rival"}
 
 
+def de(nombre: str) -> str:
+    """"de" + nombre, contrayendo el articulo: "de el enemigo medio" se lee mal."""
+    return f"del {nombre[3:]}" if nombre.lower().startswith("el ") else f"de {nombre}"
+
+
 @dataclass(frozen=True)
 class Synergy:
     """Un ítem de la build y cuánto sube el valor de otro por estar puesto."""
@@ -118,7 +123,7 @@ def relevance(ctx: Context) -> dict[str, float]:
     del kit y de qué parte de su daño son autoataques, así que no es una tabla por arquetipo.
     """
     kit = ctx.kit
-    base = output(kit, ctx.base, ctx.target, ctx.base.get("ad"))
+    base = output(kit, ctx.base, ctx.target, ctx.base.get("ad"), ctx.spec.window)
     autos = base.autos / base.total if base.total else 0.5
     ap = min(1.0, kit.ratio("ap") / 200)
     ad_ratio = min(1.0, (kit.ratio("ad") + kit.ratio("bonus_ad")) / 200)
@@ -232,7 +237,7 @@ def kit_summary(ctx: Context) -> dict:
     crudos.sort(key=lambda r: -r[0])
     escalados = [{"key": key, "label": SCALING_LABELS.get(key, key), "pct": round(ratio),
                   "slots": slots_of(ctx, key)} for ratio, key in crudos]
-    base = output(ctx.kit, ctx.base, ctx.target, ctx.base.get("ad"))
+    base = output(ctx.kit, ctx.base, ctx.target, ctx.base.get("ad"), ctx.spec.window)
     return {"known": True, "scalings": escalados,
             "autoShare": round(base.autos / base.total, 2) if base.total else 0.0,
             "magicShare": ctx.kit.magic_share,
@@ -254,14 +259,14 @@ def enemy_notes(ctx: Context, item: Item) -> list[str]:
         con = physical_mult(ctx.base.plus(
             {k: s.get(k, 0.0) for k in ("armor_pen", "lethality")}), t)
         if con > sin:
-            out.append(f"Contra los {round(t.armor)} de armadura del enemigo medio, le entra un "
+            out.append(f"Contra los {round(t.armor)} de armadura {de(t.name)}, le entra un "
                        f"{round((con / sin - 1) * 100)} % más de daño físico")
     if s.get("magic_pen") or s.get("magic_pen_pct"):
         sin = magic_mult(ctx.base, t)
         con = magic_mult(ctx.base.plus(
             {k: s.get(k, 0.0) for k in ("magic_pen", "magic_pen_pct")}), t)
         if con > sin:
-            out.append(f"Contra los {round(t.mr)} de RM del enemigo medio, le entra un "
+            out.append(f"Contra los {round(t.mr)} de RM {de(t.name)}, le entra un "
                        f"{round((con / sin - 1) * 100)} % más de daño mágico")
     if s.get("armor") and ctx.enemy.ad_share >= 0.55:
         out.append(f"El {round(ctx.enemy.ad_share * 100)} % del daño que recibes es físico: "
@@ -275,12 +280,12 @@ def enemy_notes(ctx: Context, item: Item) -> list[str]:
     if s.get("ad") and not (s.get("armor_pen") or s.get("lethality")):
         pasa = physical_mult(ctx.base, t)
         if pasa < BLOCKED:
-            out.append(f"Con los {round(t.armor)} de armadura que llevan solo les entra el "
+            out.append(f"Con los {round(t.armor)} de armadura {de(t.name)} solo entra el "
                        f"{round(pasa * 100)} % del daño físico: hace falta penetración")
     if s.get("ap") and not (s.get("magic_pen") or s.get("magic_pen_pct")):
         pasa = magic_mult(ctx.base, t)
         if pasa < BLOCKED:
-            out.append(f"Con los {round(t.mr)} de RM que llevan solo les entra el "
+            out.append(f"Con los {round(t.mr)} de RM {de(t.name)} solo entra el "
                        f"{round(pasa * 100)} % del daño mágico: hace falta penetración")
     return out
 
