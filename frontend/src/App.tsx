@@ -12,19 +12,13 @@ const STATUS_LABEL: Record<AppState["status"], string> = {
   in_game: "En partida", manual: "Modo manual",
 };
 
-/** Las secciones, en el orden en que se leen. El índice de arriba sale de aquí. */
-const NAV: [string, string][] = [
-  ["objetivo", "Objetivo"], ["enemigo", "Enemigo"], ["build", "Build"],
-  ["revision", "Revisión"], ["herramientas", "Herramientas"],
-];
-
 /** La tarjeta principal: el ítem que toca comprar ahora, con su justificación abierta. */
 function NextItem({ item, enGame }: { item: ItemPick; enGame: boolean }) {
   return (
     <div className="card highlight">
       <h2>{enGame ? "Compra esto ahora" : "Primer ítem"}</h2>
       <div className="hero">
-        <ItemIcon item={item} size={64} />
+        <ItemIcon item={item} size={60} />
         <div className="grow">
           <strong>{item.name}</strong>
           <span className="gold small">{item.gold.toLocaleString("es-CO")} de oro</span>
@@ -88,86 +82,84 @@ export default function App() {
 
       {state && rec && state.me && (
         <>
-          <nav className="secnav">
-            {NAV.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
-          </nav>
+          {/* Tres columnas: contexto | qué comprar | revisión. El histórico y las herramientas
+              van abajo a todo lo ancho, que es donde su rejilla rinde. */}
+          <div className="dash">
+            <div className="dcol">
+              <Section id="objetivo" eyebrow="Punto de partida" title="Tu campeón y tu objetivo">
+                <div className="card">
+                  <h2>Tu campeón · {rec.archetypeLabel}</h2>
+                  <ChampList champs={[state.me]} />
+                  <KitPanel kit={rec.kit} />
+                </div>
+                <ModeSelector mode={state.mode} confirmed={state.modeConfirmed} suggested={rec.suggestedMode}
+                  reason={rec.suggestedReason} onChoose={chooseMode} />
+              </Section>
 
-          <Section id="objetivo" eyebrow="Punto de partida" title="Tu campeón y tu objetivo"
-            hint="Todo lo de abajo se calcula para este campeón y este objetivo.">
-            <div className="trio">
-              <div className="card">
-                <h2>Tu campeón · {rec.archetypeLabel}</h2>
-                <ChampList champs={[state.me]} />
-                <KitPanel kit={rec.kit} />
-              </div>
-              <ModeSelector mode={state.mode} confirmed={state.modeConfirmed} suggested={rec.suggestedMode}
-                reason={rec.suggestedReason} onChoose={chooseMode} />
-              {rec.nextItem
-                ? <NextItem item={rec.nextItem} enGame={state.status === "in_game"} />
-                : (
+              <Section id="enemigo" eyebrow="Análisis" title="A quién te enfrentas">
+                <div className="card">
+                  <h2>Enemigos <span className="muted small">{rec.knownEnemies} conocidos</span></h2>
+                  {state.enemies.length
+                    ? <>
+                        <TeamStats profile={rec.enemyProfile} />
+                        <ChampList champs={state.enemies} />
+                      </>
+                    : <p className="muted small">Se conocen al cargar la partida.</p>}
+                  <ProfileBars profile={rec.enemyProfile} />
+                </div>
+                <div className="card">
+                  <h2>Tu equipo</h2>
+                  <ChampList champs={state.allies} />
+                  <ProfileBars profile={rec.allyProfile} compact />
+                </div>
+                <BenchRanking rows={state.benchRanking} />
+              </Section>
+            </div>
+
+            <div className="dcol">
+              <Section id="build" eyebrow="Recomendación" title="Qué comprar">
+                {rec.nextItem
+                  ? <NextItem item={rec.nextItem} enGame={state.status === "in_game"} />
+                  : (
+                    <div className="card">
+                      <h2>Compra esto ahora</h2>
+                      <p className="muted small nomargin">
+                        Ya tienes los seis ítems de la build: mira la revisión de tus compras.
+                      </p>
+                    </div>
+                  )}
+                {/* Solo la Opción A abierta: las otras se ven por sus iconos y se abren al pedirlas. */}
+                {rec.builds.map((b, i) => <BuildCard key={b.title} build={b} open={i === 0} />)}
+                {rec.situational.length > 0 && (
                   <div className="card">
-                    <h2>Compra esto ahora</h2>
-                    <p className="muted small nomargin">
-                      Ya tienes los seis ítems de la build: mira la revisión de tus compras.
-                    </p>
+                    <h2>Situacionales contra esta composición</h2>
+                    <div className="build">
+                      {rec.situational.map((it) => (
+                        <div className="build-item" key={it.id}>
+                          <ItemIcon item={it} size={40} />
+                          <div className="grow">
+                            <strong>{it.name}</strong>
+                            <GainChips why={it} />
+                            <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                            <WhyDetails why={it} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
+              </Section>
             </div>
-          </Section>
 
-          <Section id="enemigo" eyebrow="Análisis" title="A quién te enfrentas"
-            hint="Estos son los números contra los que el motor calcula tu daño y tu aguante.">
-            <div className="duo">
-              <div className="card">
-                <h2>Enemigos <span className="muted small">{rec.knownEnemies} conocidos</span></h2>
-                {state.enemies.length
-                  ? <>
-                      <TeamStats profile={rec.enemyProfile} />
-                      <ChampList champs={state.enemies} />
-                    </>
-                  : <p className="muted small">Se conocen al cargar la partida.</p>}
-                <ProfileBars profile={rec.enemyProfile} />
-              </div>
-              <div className="card">
-                <h2>Tu equipo</h2>
-                <ChampList champs={state.allies} />
-                <ProfileBars profile={rec.allyProfile} compact />
-              </div>
-            </div>
-            <BenchRanking rows={state.benchRanking} />
-          </Section>
-
-          <Section id="build" eyebrow="Recomendación" title="Qué comprar"
-            hint="En orden. Cada ítem dice cuánto suma y con qué se multiplica.">
-            {rec.builds.map((b) => <BuildCard key={b.title} build={b} />)}
-            {rec.situational.length > 0 && (
-              <div className="card">
-                <h2>Situacionales contra esta composición</h2>
-                <div className="build">
-                  {rec.situational.map((it) => (
-                    <div className="build-item" key={it.id}>
-                      <ItemIcon item={it} size={40} />
-                      <div className="grow">
-                        <strong>{it.name}</strong>
-                        <GainChips why={it} />
-                        <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-                        <WhyDetails why={it} />
-                        <ItemRecipe parts={it.recipe} />
-                      </div>
-                    </div>
-                  ))}
+            <div className="dcol">
+              <Section id="revision" eyebrow="Revisión" title="Lo que llevas y lo que piensas">
+                <div className="duo">
+                  <PurchaseReview purchases={rec.purchases} />
+                  <ItemEvaluator />
                 </div>
-              </div>
-            )}
-          </Section>
-
-          <Section id="revision" eyebrow="Revisión" title="Lo que llevas y lo que estás pensando"
-            hint="El mismo motor juzga lo que ya compraste y lo que todavía no.">
-            <div className="duo">
-              <PurchaseReview purchases={rec.purchases} />
-              <ItemEvaluator />
+              </Section>
             </div>
-          </Section>
+          </div>
 
           <Section id="herramientas" eyebrow="Herramientas" title="Aumentos, histórico y pruebas">
             {state.isMayhem && <AugmentPanel ranked={state.augments} />}

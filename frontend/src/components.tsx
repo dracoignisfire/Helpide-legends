@@ -21,15 +21,14 @@ const pct = (x: number) => `${Math.abs(Math.round(x * 100))} %`;
  * Existe para que la página se lea en orden (objetivo → enemigo → build → revisión) en vez de
  * ser una pila de tarjetas sueltas.
  */
-export function Section({ id, eyebrow, title, hint, children }: {
-  id: string; eyebrow: string; title: string; hint?: string; children: React.ReactNode;
+export function Section({ id, eyebrow, title, children }: {
+  id: string; eyebrow: string; title: string; children: React.ReactNode;
 }) {
   return (
     <section className="section" id={id}>
       <header className="section-head">
         <span className="eyebrow">{eyebrow}</span>
         <h2>{title}</h2>
-        {hint && <p className="muted small nomargin">{hint}</p>}
       </header>
       {children}
     </section>
@@ -240,27 +239,37 @@ export function ProfileBars({ profile, compact = false }: { profile: Profile; co
   );
 }
 
-export function BuildCard({ build }: { build: Build }) {
+export function BuildCard({ build, open = true }: { build: Build; open?: boolean }) {
   const all = build.boots ? [build.boots, ...build.items] : build.items;
-  return (
-    <div className="card">
-      <h2>{build.title} <span className="muted small">{oro(build.totalGold)} de oro</span></h2>
-      <div className="build">
-        {all.map((it, i) => (
-          <div className={`build-item${it.owned ? " is-owned" : ""}`} key={`${it.id}-${i}`}>
-            <span className="ord">{i + 1}</span>
-            <ItemIcon item={it} size={48} />
-            <div className="grow">
-              <strong>{it.name}</strong>{it.owned && <span className="badge">comprado</span>}
-              <GainChips why={it} />
-              <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-              <WhyDetails why={it} />
-              {!it.owned && <ItemRecipe parts={it.recipe} />}
-            </div>
+  const titulo = <h2>{build.title} <span className="muted small">{oro(build.totalGold)} de oro</span></h2>;
+  const lista = (
+    <div className="build">
+      {all.map((it, i) => (
+        <div className={`build-item${it.owned ? " is-owned" : ""}`} key={`${it.id}-${i}`}>
+          <span className="ord">{i + 1}</span>
+          <ItemIcon item={it} size={44} />
+          <div className="grow">
+            <strong>{it.name}</strong>{it.owned && <span className="badge">comprado</span>}
+            <GainChips why={it} />
+            <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+            <WhyDetails why={it} />
+            {!it.owned && <ItemRecipe parts={it.recipe} />}
           </div>
-        ))}
-      </div>
+        </div>
+      ))}
     </div>
+  );
+  if (open) return <div className="card">{titulo}{lista}</div>;
+  // Las builds alternativas van plegadas: los iconos del resumen ya dicen de qué va cada una,
+  // y así la pantalla no se va en tres builds completas.
+  return (
+    <details className="card build-fold">
+      <summary>
+        {titulo}
+        <span className="peek">{all.map((it, i) => <ItemIcon key={`${it.id}-${i}`} item={it} size={22} />)}</span>
+      </summary>
+      {lista}
+    </details>
   );
 }
 
