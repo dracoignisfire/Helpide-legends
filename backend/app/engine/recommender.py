@@ -32,7 +32,7 @@ from .scoring import (
     situational,
     weights_for,
 )
-from .synergy import explain, kit_summary
+from .synergy import build_gaps, explain, kit_summary
 from .timeline import Timeline
 
 _PROFILE_LABELS = {
@@ -316,6 +316,9 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
         "kit": kit_summary(ctx),
         "situational": [pick_out(static, p, explain(ctx, p.item, owned_main + owned_boots))
                         for p in situational(ctx, pool, main)],
+        # Lo que el equipo enemigo pide y la build de arriba no cubre. Va aqui y no en cada item:
+        # es un hueco de la BUILD, no un defecto del item que estes mirando.
+        "gaps": build_gaps(ctx, [p.item for p in main] + ([main_boots.item] if main_boots else [])),
         "purchases": review_purchases(ctx, owned_main, pool),
         "nextItem": pick_out(static, first_new, _next_detail(ctx, first_new, main, main_boots)),
         "enemyProfile": profile_out(s.enemy, True),

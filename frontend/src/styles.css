@@ -296,6 +296,13 @@ details.build-fold > summary::after { content: "▸ ver"; font-size: 11px; color
 details.build-fold[open] > summary::after { content: "▾ ocultar"; }
 details.build-fold > .build { margin-top: 8px; }
 
+/* Lo que le falta a la build contra este equipo: es un aviso de la build, no de un item. */
+.gaps {
+  margin: 0 0 9px; padding: 7px 10px; font-size: 12.5px; line-height: 1.45; color: var(--dim);
+  background: var(--inset); border-left: 2px solid var(--warn); border-radius: 0 7px 7px 0;
+}
+.gaps strong { color: var(--warn); }
+
 /* --- veredictos --- */
 .verdict {
   font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700;

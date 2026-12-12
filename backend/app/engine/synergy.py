@@ -71,6 +71,43 @@ def de(nombre: str) -> str:
     return f"del {nombre[3:]}" if nombre.lower().startswith("el ") else f"de {nombre}"
 
 
+# Lo que un equipo enemigo PIDE y con qué se cubre: dimensión del perfil -> efectos que la
+# responden -> cómo se le dice al jugador lo que le falta. Se mide contra la build entera, no
+# contra un ítem: "este ítem no trae anticuración" es ruido en cinco ítems seguidos, pero "a tu
+# build le falta anticuración contra Warwick" es algo que se puede arreglar comprando.
+COUNTER_GAPS: tuple[tuple[str, frozenset[str], str], ...] = (
+    ("healing", frozenset({"grievous"}), "anticuración"),
+    ("shields", frozenset({"anti_shield"}), "algo que rompa escudos"),
+    ("crit", frozenset({"anti_crit"}), "reducción de críticos"),
+    ("autos", frozenset({"anti_as", "anti_aa"}), "algo que frene los autoataques"),
+    ("cc", frozenset({"cleanse", "spellshield"}), "tenacidad o quitar el control"),
+    ("burst", frozenset({"stasis", "lifeline", "revive"}), "un salvavidas contra el burst"),
+    ("tank", frozenset({"max_hp_dmg", "armor_shred", "mr_shred"}), "daño por % de vida"),
+)
+# Desde aquí una dimensión del equipo enemigo define la partida y vale la pena contrarrestarla.
+GAP_DIM = 0.5
+
+
+def build_gaps(ctx: Context, items: list[Item]) -> list[str]:
+    """Lo que este equipo enemigo pide y la build todavía no cubre, de más urgente a menos.
+
+    Responde a la pregunta correcta: no "¿este ítem es el counter?" (casi ninguno lo es), sino
+    "¿me falta algo contra ellos?". La tenacidad cuenta como control cubierto aunque sea una
+    stat y no un efecto.
+    """
+    cubierto = {fx for it in items for fx in it.effects}
+    if any(it.stats.get("tenacity") for it in items):
+        cubierto.add("cleanse")
+    huecos = []
+    for dim, efectos, label in COUNTER_GAPS:
+        fuerza = float(getattr(ctx.enemy, dim, 0.0))
+        if fuerza >= GAP_DIM and not (efectos & cubierto):
+            quien = ", ".join(ctx.enemy.top.get(dim) or []) or "este equipo"
+            huecos.append((fuerza, f"{label} contra {quien}"))
+    huecos.sort(key=lambda h: -h[0])
+    return [texto for _, texto in huecos]
+
+
 @dataclass(frozen=True)
 class Synergy:
     """Un ítem de la build y cuánto sube el valor de otro por estar puesto."""

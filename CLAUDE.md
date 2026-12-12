@@ -46,7 +46,8 @@ celular. Nunca es overlay.
   la sinergia sin ninguna tabla: la velocidad de ataque rinde más con AD, el daño crítico no vale
   nada con 0 % de crítico, la armadura multiplica la vida. Supuestos explícitos (nivel 13, pelea
   de 10 s, 70 % del tiempo pegando) en las constantes del módulo.
-- backend/app/engine/synergy.py — las explicaciones, todas con número: con qué ítem se multiplica
+- backend/app/engine/synergy.py — las explicaciones, todas con número: lo que le FALTA a la build
+  contra ese equipo (`build_gaps`: "anticuración contra Warwick"), con qué ítem se multiplica
   (`pair_gain` = cuánto más vale el ítem por tener el otro, medido con el MISMO score del motor),
   con qué se pisa (`conflicts`), qué habilidad usa la stat (`kit_notes`) y qué significa contra
   este equipo (`enemy_notes`, con la armadura/RM que llevan ahora). Las frases son plantillas en
@@ -67,6 +68,10 @@ celular. Nunca es overlay.
   caminos el veredicto cambiaría al comprar el ítem. Las botas se comparan contra botas.
   Fuera del pool = "mejorable", diciendo por qué: la regla del arquetipo, o que nadie lo compra
   en ese campeón si el pool sale de datos.
+  Los avisos de un ítem son solo cosas del ÍTEM. "No trae efectos contra este equipo" no lo es:
+  salía como un pero al lado de "buena compra, 4.ª de 19" y se leía como una contradicción (casi
+  ningún ítem de daño trae counters). Eso se mide ahora contra la build entera (`build_gaps`) y
+  se enseña una vez, encima de los situacionales que lo cubren.
   Un COMPONENTE (`evaluate_component`) no se puntúa contra el pool: cuesta la mitad y le falta el
   efecto del final. Vale lo que valga el ítem al que lleva, juzgado con el mismo `judge()`, así que
   la pieza no puede contradecir al ítem final. Excepción: si la pieza ya trae un efecto que vale

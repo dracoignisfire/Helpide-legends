@@ -86,8 +86,6 @@ def _warnings(item: Item, ctx: Context, others: list[Item], pick: Pick) -> list[
         out.append(f"Es un ítem defensivo y elegiste {MODES[ctx.mode].verb}")
     if not is_damage_mode(ctx.mode) and stat_gold(item.stats, DEFENSE_STATS) == 0:
         out.append(f"No da nada de resistencias y elegiste {MODES[ctx.mode].verb}")
-    if pick.counter <= 0.05 and not item.is_boots:
-        out.append("No aporta nada específico contra este equipo enemigo")
     return out
 
 

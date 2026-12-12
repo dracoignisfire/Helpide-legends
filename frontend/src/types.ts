@@ -75,6 +75,9 @@ export interface Recommendation {
   mode: Mode; suggestedMode: Mode; suggestedReason: string; archetype: string; archetypeLabel: string;
   modeLabel: string;
   builds: Build[]; situational: ItemPick[]; nextItem: ItemPick | null;
+  /** Lo que el equipo enemigo pide y la build de la Opción A todavía no cubre
+   *  ("anticuración contra Warwick"). Es un hueco de la build, no un defecto de un ítem. */
+  gaps: string[];
   /** Con qué escala tu campeón: se muestra una vez, no en cada ítem. */
   kit: KitSummary;
   enemyProfile: Profile; allyProfile: Profile; knownEnemies: number;

@@ -4,6 +4,7 @@ from app.engine.recommender import recommend, situation
 from app.engine.review import review_purchases
 from app.engine.scoring import candidates
 from app.engine.synergy import (
+    build_gaps,
     conflicts,
     enemy_notes,
     explain,
@@ -161,3 +162,46 @@ def test_avisa_cuando_el_enemigo_ya_esta_blindado(static):
     assert not any("penetración" in n for n in enemy_notes(ctx, sin_pen))
     avisos = enemy_notes(blindados, sin_pen)
     assert any("hace falta penetración" in n and "armadura" in n for n in avisos)
+
+
+def test_un_item_bueno_no_lleva_un_pero_que_lo_contradiga(static):
+    """Una compra buena no puede salir con "no aporta nada" al lado de "+46 % de daño".
+
+    El aviso viejo miraba solo si el item traia efectos de counter, y lo ponia donde van los
+    problemas. Ese dato ahora vive a nivel de build (`build_gaps`), que es donde se puede hacer
+    algo con el.
+    """
+    ctx = ctx_de(static, "Jinx", ["Soraka", "Aatrox"])
+    filas = review_purchases(ctx, [static.items[2]], candidates(ctx))  # Infinity Edge
+    assert filas[0]["verdict"] == "buena"
+    assert filas[0]["warnings"] == []
+
+
+def test_el_hueco_de_la_build_dice_que_falta_y_contra_quien(static):
+    """Contra un equipo que se cura y sin anticuracion en la build, hay que decirlo."""
+    ctx = ctx_de(static, "Jinx", ["Soraka", "Aatrox", "Darius"])
+    sin_nada = build_gaps(ctx, [static.items[2], static.items[11]])  # IE + Phantom Dancer
+    assert any(h.startswith("anticuración contra") for h in sin_nada)
+    assert "Soraka" in " ".join(sin_nada)
+    # Con el item que lo cubre, el hueco desaparece.
+    con_grievous = build_gaps(ctx, [static.items[2], static.items[3]])  # + Mortal Reminder
+    assert not any("anticuración" in h for h in con_grievous)
+
+
+def test_la_tenacidad_cuenta_como_control_cubierto(static):
+    """Es una stat, no un efecto, pero responde a lo mismo: no se puede pedir dos veces."""
+    # Malphite y Soraka: los dos pesan en la dimension de control.
+    ctx = ctx_de(static, "Jinx", ["Malphite", "Soraka"], "tank")
+    assert ctx.enemy.cc >= 0.5
+    assert any("control" in h for h in build_gaps(ctx, [static.items[2]]))
+    # Las Botas de Mercurio dan tenacidad: el hueco se cierra.
+    assert not any("control" in h for h in build_gaps(ctx, [static.items[2], static.items[22]]))
+
+
+def test_los_huecos_viajan_al_estado(static):
+    """La UI los pinta una vez, encima de los situacionales que los cubren."""
+    rec = recommend(static, Player("Jinx"), [], [Player("Soraka"), Player("Aatrox")], "dps")
+    assert isinstance(rec["gaps"], list)
+    cubierto = {fx for it in rec["builds"][0]["items"] for fx in static.items[it["id"]].effects}
+    if "grievous" not in cubierto:
+        assert any("anticuración" in h for h in rec["gaps"])

@@ -130,9 +130,16 @@ export default function App() {
                   )}
                 {/* Solo la Opción A abierta: las otras se ven por sus iconos y se abren al pedirlas. */}
                 {rec.builds.map((b, i) => <BuildCard key={b.title} build={b} open={i === 0} />)}
-                {rec.situational.length > 0 && (
+                {(rec.situational.length > 0 || rec.gaps.length > 0) && (
                   <div className="card">
-                    <h2>Situacionales contra esta composición</h2>
+                    <h2>Contra esta composición</h2>
+                    {/* El hueco va aqui, una vez, y no como "pero" de cada item: lo que se puede
+                        hacer con esta informacion es comprar uno de los de abajo. */}
+                    {rec.gaps.length > 0 && (
+                      <p className="gaps">
+                        <strong>A tu build le falta</strong> {rec.gaps.join(" · ")}
+                      </p>
+                    )}
                     <div className="build">
                       {rec.situational.map((it) => (
                         <div className="build-item" key={it.id}>
