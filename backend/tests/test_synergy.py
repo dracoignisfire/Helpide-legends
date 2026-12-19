@@ -114,12 +114,26 @@ def test_la_sinergia_viaja_hasta_el_estado(static):
     assert all("synergies" in p for p in rec["purchases"])
 
 
-def test_un_efecto_repetido_sale_como_choque(static):
-    """Dos ítems con la misma anticuración: el segundo apenas suma y hay que decirlo."""
+def test_un_efecto_repetido_se_dice_sin_llamarlo_error(static):
+    """Dos ítems con la misma anticuración: hay que decirlo, pero no como si fuera un fallo.
+
+    Contra un equipo que se cura, los dos mejores ítems pueden traer los dos anticuración y
+    comprarlos es lo correcto; lo que hay que explicar es que el segundo vale por sus stats.
+    """
     ctx = ctx_de(static, "Jinx", ["Soraka", "Aatrox"])
     choques = conflicts(ctx, static.items[3], [static.items[6]])  # Mortal Reminder + Thornmail
     assert choques and choques[0].gain < 0
-    assert "efecto ya lo tienes" in choques[0].why
+    assert "el mismo efecto" in choques[0].why and "por sus stats" in choques[0].why
+
+
+def test_un_choque_sin_causa_que_nombrar_no_se_dice(static):
+    """Que dos ítems se multipliquen menos entre sí es la forma normal de una build, no un
+    defecto: decirlo convertía cada recomendación en una contradicción (165 casos en 60 partidas
+    de prueba, incluidas unas botas "un 82 % peor" por llevar otro ítem)."""
+    ctx = ctx_de(static, "Lux", ["Malphite"])
+    # Dos ítems de AP sin efectos ni penetración compartida: rendimientos decrecientes y nada más
+    ap1, ap2 = static.items[8], static.items[2]
+    assert conflicts(ctx, ap1, [ap2]) == []
 
 
 def test_el_signo_de_la_interaccion_no_depende_del_orden(static):

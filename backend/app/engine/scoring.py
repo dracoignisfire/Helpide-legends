@@ -21,6 +21,19 @@ DEFENSE_STATS = frozenset({"hp", "armor", "mr", "tenacity", "hp_regen"})
 DEFENSIVE_EFFECTS = frozenset({"stasis", "spellshield", "revive", "lifeline", "cleanse",
                                "anti_crit", "anti_as", "anti_aa", "magic_shield"})
 LATE_STATS = ("armor_pen", "magic_pen_pct", "crit_dmg")
+# Desde aqui un item cuenta como RESPUESTA a este equipo y no como item de todos los dias. Lo
+# comparten `situational()` (que lo ensena) y `candidates()` (que lo deja entrar al pool): si
+# fueran dos numeros, el motor podria proponer un hueco que no puede cubrir.
+SITUATIONAL_COUNTER = 0.3
+# Cuanto dura una partida de ARAM cuando no hay base de datos de la que medirlo. Con
+# /cache/stats.sqlite sale de ahi: 19.9 min de mediana sobre 10.856 partidas al escribir esto.
+GAME_MINUTES = 20.0
+# Por debajo de esta parte de sus cargas, comprarlo "pronto" ya no es un argumento.
+RAMP_WORTH = 0.25
+# Como se nombra en una frase lo que gana un item con el tiempo.
+RAMP_LABELS = {"hp": "de vida", "ap": "de poder de habilidad", "ad": "de daño de ataque",
+               "mana": "de maná", "crit": "% de crítico", "omnivamp": "% de omnivampirismo",
+               "armor": "de armadura", "mr": "de resistencia mágica", "as": "% de velocidad"}
 EXCLUSIVE_STATS = ("armor_pen", "magic_pen_pct")
 @dataclass(frozen=True)
 class ModeSpec:
@@ -139,6 +152,13 @@ class Context:
     # Si no es None, reemplaza el pool de candidatos (fase 2: los items que la gente si compra).
     pool_ids: set[int] | None = None
     physical: float = 0.5
+    # Si el jugador NO eligio objetivo, el motor usa el sugerido. No es lo mismo y los textos no
+    # pueden decir "elegiste": le estarian echando en cara una decision que no tomo.
+    mode_confirmed: bool = False
+    # Minuto de partida (None fuera de partida: seleccion de campeon o modo manual) y cuanto dura
+    # una partida de ARAM, que se mide de /cache/stats.sqlite y no se escribe a mano.
+    minute: float | None = None
+    game_minutes: float = GAME_MINUTES
 
     def __post_init__(self) -> None:
         """Deja listo el modelo de dano: kit del campeon, stats base y el enemigo medio.
@@ -159,10 +179,39 @@ class Context:
         self.spec: ModeSpec = MODES[self.mode]
         self.target: Target = target_of(self.enemy, self.mode)
 
+    @property
+    def remaining(self) -> float:
+        """Minutos que probablemente le quedan a la partida. Fuera de partida, la partida entera."""
+        if self.minute is None:
+            return self.game_minutes
+        return max(0.0, self.game_minutes - self.minute)
+
+    def ramp_share(self, item: Item) -> float:
+        """Que parte de sus cargas le va a dar tiempo a juntar si lo compras AHORA (0..1)."""
+        if not item.ramp:
+            return 0.0
+        return min(1.0, self.remaining / max(item.ramp_minutes, 1.0))
+
+    def stats_of(self, item: Item) -> dict[str, float]:
+        """Las stats con las que vale la pena puntuarlo: las suyas MAS lo que alcanza a cargar.
+
+        Un item que se potencia (Corazon de Acero, Baculo de la Eternidad) no vale lo mismo
+        comprado en el minuto 5 que en el 18: en el 5 le da tiempo a cargarlo entero y en el 18
+        casi nada. Las stats base no cambian nunca; lo que cambia es cuanto de su potencial te
+        vas a quedar, y eso es lo que el motor tiene que puntuar.
+        """
+        share = self.ramp_share(item)
+        if share <= 0:
+            return item.stats
+        total = dict(item.stats)
+        for k, v in item.ramp.items():
+            total[k] = total.get(k, 0.0) + v * share
+        return total
+
     def gain(self, item: Item, bs: BuildState | None = None) -> Gain:
         """Lo que suma el item SOBRE lo que ya lleva puesto (de ahi sale la sinergia)."""
         current = self.base.plus(bs.stats) if bs is not None else self.base
-        return gain_of(self.kit, self.base, current, item.stats, self.target,
+        return gain_of(self.kit, self.base, current, self.stats_of(item), self.target,
                        self.enemy.ad_share, self.enemy.ap_share, self.spec.window)
 
 
@@ -202,6 +251,10 @@ class Pick:
     # +0.30 = "+30 % de dano". No es lo que puntua (ver damage.Gain), es lo que se lee.
     damage: float = 0.0
     survival: float = 0.0
+    # Lo que el reloj dice de este item ("comprarlo pronto" / "ya no da tiempo"). Va aparte de
+    # `reasons` porque si compitiera con ellas se quedaba fuera del top 3 casi siempre, y es
+    # justo el consejo que no se puede leer en ningun otro sitio de la pantalla.
+    timing: str = ""
 
 
 def is_defensive(item: Item) -> bool:
@@ -269,8 +322,60 @@ def _residual(item: Item, ctx: Context) -> float:
     fingir que el modelo las entiende. El poder de curacion cae aqui tambien porque el modelo
     solo mide lo que te curas a ti, no lo que curas a los aliados.
     """
-    usable = {k: v for k, v in item.stats.items() if k in RESIDUAL_STATS}
+    usable = {k: v for k, v in ctx.stats_of(item).items() if k in RESIDUAL_STATS}
     return stat_gold({k: v * ctx.weights.get(k, 0.0) for k, v in usable.items()}) / 1000
+
+
+def counters_of(item: Item, ctx: Context,
+                bs: BuildState | None = None) -> tuple[float, list[tuple[float, str]]]:
+    """Lo que el ítem aporta CONTRA este equipo, y por qué, sin puntuar el resto.
+
+    Vive aparte de `score_item` porque hay que poder preguntarlo barato: el pool de candidatos
+    necesita saber si un ítem responde a ESTE rival antes de decidir si entra.
+    """
+    bs = bs or BuildState()
+    m = ctx.spec
+    total = 0.0
+    reasons: list[tuple[float, str]] = []
+    for fx in sorted(item.effects):
+        fn = EFFECT_COUNTERS.get(fx)
+        if fn is None:
+            continue
+        value, why = fn(ctx.enemy)
+        value *= m.def_fx if fx in DEFENSIVE_EFFECTS else m.off_fx
+        if bs.effects[fx]:
+            value *= 0.15  # efecto ya cubierto
+        if value > 0.05:
+            total += value
+            reasons.append((value, why))
+    for value, why in _stat_counters(item, ctx):
+        value *= m.off_fx
+        if value > 0.05:
+            total += value
+            reasons.append((value, why))
+    return total, reasons
+
+
+def timing_note(item: Item, ctx: Context) -> str:
+    """Qué dice el reloj sobre este ítem. "" si el reloj no tiene nada que decir.
+
+    Es el consejo que no se puede leer en ningún otro sitio: un ítem que se potencia mientras lo
+    llevas rinde más comprado pronto, y pasado cierto punto comprarlo ya no tiene sentido porque
+    no le va a dar tiempo a cargarse.
+    """
+    if not item.ramp:
+        return ""
+    share = ctx.ramp_share(item)
+    ganado = {k: v * share for k, v in item.ramp.items()}
+    texto = ", ".join(f"+{round(v)} {RAMP_LABELS.get(k, k)}"
+                      for k, v in sorted(ganado.items(), key=lambda kv: -kv[1]) if round(v) > 0)
+    quedan = f" (quedan ~{round(ctx.remaining)} min)" if ctx.minute is not None else ""
+    if share >= RAMP_WORTH and texto:
+        return f"Cómpralo pronto: se potencia mientras lo llevas y suma {texto}{quedan}"
+    if ctx.minute is not None:
+        return (f"Se potencia con el tiempo y ya quedan ~{round(ctx.remaining)} min: comprado "
+                f"ahora te quedarías con poco de sus cargas")
+    return ""
 
 
 def score_item(item: Item, ctx: Context, bs: BuildState | None = None) -> Pick:
@@ -285,9 +390,13 @@ def score_item(item: Item, ctx: Context, bs: BuildState | None = None) -> Pick:
     offense = MODEL_SCALE * gain.damage
     defense = MODEL_SCALE * gain.survival
     def_mult = m.defense + (0.25 if ctx.archetype in FRONTLINE and is_damage_mode(ctx.mode) else 0.0)
-    # Sin esto, en modo dano un tanque seguiria apilando resistencias: la vida efectiva se
-    # multiplica, asi que el modelo solo nunca frena la quinta pieza defensiva.
-    def_mult /= 1 + 0.35 * bs.defensive
+    # El freno al apilamiento: la vida efectiva se multiplica, asi que el modelo por si solo nunca
+    # pararia de comprar resistencias. SOLO en modos de dano, que es donde apilar la quinta pieza
+    # defensiva es un error. En Tanquear apilar ES el objetivo, y aplicarlo ahi cancelaba
+    # justamente la multiplicacion que hay que explicar: por eso las builds de tanque salian sin
+    # ninguna sinergia que ensenar, aunque vida y armadura se multipliquen de verdad.
+    if is_damage_mode(ctx.mode):
+        def_mult /= 1 + 0.35 * bs.defensive
     total = m.off * offense + def_mult * defense + _residual(item, ctx)
     if gain.damage_now >= 0.04:
         reasons.append((m.off * offense,
@@ -295,24 +404,10 @@ def score_item(item: Item, ctx: Context, bs: BuildState | None = None) -> Pick:
     if gain.survival_now >= 0.04:
         reasons.append((def_mult * defense,
                         f"+{round(gain.survival_now * 100)} % de aguante sobre lo que ya llevas"))
-    counter = 0.0
-    for fx in sorted(item.effects):
-        fn = EFFECT_COUNTERS.get(fx)
-        if fn is None:
-            continue
-        value, why = fn(ctx.enemy)
-        value *= m.def_fx if fx in DEFENSIVE_EFFECTS else m.off_fx
-        if bs.effects[fx]:
-            value *= 0.15  # efecto ya cubierto
-        if value > 0.05:
-            counter += value
-            reasons.append((value, why))
-    for value, why in _stat_counters(item, ctx):
-        value *= m.off_fx
-        if value > 0.05:
-            counter += value
-            reasons.append((value, why))
+    counter, counter_reasons = counters_of(item, ctx, bs)
+    reasons += counter_reasons
     total += counter
+    timing = timing_note(item, ctx)
     if any(item.stats.get(k) and bs.stats[k] for k in EXCLUSIVE_STATS):
         total *= 0.4
     prior = ctx.priors.get(item.id, 0.0)
@@ -323,19 +418,136 @@ def score_item(item: Item, ctx: Context, bs: BuildState | None = None) -> Pick:
     reasons.sort(key=lambda r: -r[0])
     return Pick(item=item, score=round(total, 3), reasons=[w for _, w in reasons[:3]],
                 counter=round(counter, 3), damage=round(gain.damage_now, 4),
-                survival=round(gain.survival_now, 4))
+                survival=round(gain.survival_now, 4), timing=timing)
 
 
 def candidates(ctx: Context) -> list[Item]:
-    if ctx.pool_ids is not None:
-        # Con datos reales el pool lo manda la gente, no las reglas de elegibilidad.
-        return [it for it in ctx.static.items.values() if not it.is_boots and it.id in ctx.pool_ids]
-    return [it for it in ctx.static.items.values() if not it.is_boots and eligible(it, ctx)]
+    """El conjunto de ítems entre los que el motor puede elegir.
+
+    Con datos reales el NÚCLEO lo manda la gente (pick rate >= 3 %): para el ítem de todos los
+    días, lo que compran miles de partidas gana a cualquier regla de elegibilidad.
+
+    Pero el pick rate es popularidad, y un ítem situacional es por definición de pick rate bajo:
+    solo se compra cuando hace falta. Filtrar por popularidad borraba justo la clase de ítem que
+    esta pantalla existe para encontrar. Medido en la partida de Sona: 492 partidas -> 16 ítems de
+    pool, y el Reloj de Arena de Zhonya (counter 0.90 contra Brand y Zed, +13 % de daño y +13 % de
+    aguante) quedaba fuera por un 1.2 % de pick rate, mientras la app imprimía "a tu build le
+    falta un salvavidas contra el burst" sin nada debajo que comprarlo.
+
+    Así que los ítems que responden a ESTE rival vuelven a entrar aunque casi nadie los compre,
+    con el mismo corte con el que `situational()` decide qué enseñar: si el motor lo va a
+    proponer como respuesta, tiene que poder elegirlo.
+    """
+    sin_botas = [it for it in ctx.static.items.values() if not it.is_boots]
+    if ctx.pool_ids is None:
+        return [it for it in sin_botas if eligible(it, ctx)]
+    nucleo = [it for it in sin_botas if it.id in ctx.pool_ids]
+    respuestas = [it for it in sin_botas
+                  if it.id not in ctx.pool_ids and eligible(it, ctx)
+                  and counters_of(it, ctx)[0] >= SITUATIONAL_COUNTER]
+    return nucleo + respuestas
+
+
+# Una mejora tiene que ganar por algo mas que el redondeo para justificar cambiar la build.
+SWAP_EPS = 0.02
+# Dentro de esta franja de puntuacion dos items se consideran empatados, y el desempate es no
+# repetir un efecto que la build ya tiene. No es una penalizacion inventada: el motor ya da por
+# bueno que un efecto repetido no aporta (x0.15 en el counter), asi que si el efecto no suma, lo
+# unico que queda es el empate de stats, y ahi conviene el que si trae algo nuevo. Sin esto el
+# motor juntaba dos escudos magicos o dos anti-autoataque y luego el aviso de al lado decia "su
+# efecto ya lo tenias", que es exactamente la contradiccion que se quiere evitar.
+TIE_BAND = 0.04
+
+
+def _state_of(items: list[Item]) -> BuildState:
+    bs = BuildState()
+    for it in items:
+        bs.add(it)
+    return bs
+
+
+def _redundant(item: Item, bs: BuildState) -> bool:
+    """Su efecto especial ya lo da otro item de la build."""
+    return bool(item.effects) and all(bs.effects[fx] for fx in item.effects)
+
+
+def best_of(ctx: Context, options: list[Item], bs: BuildState) -> Pick | None:
+    """El mejor item para un hueco, desempatando contra los efectos repetidos.
+
+    Dentro de TIE_BAND los items estan empatados en lo que el modelo sabe medir; ahi decide no
+    duplicar lo que la build ya trae.
+    """
+    picks = [score_item(it, ctx, bs) for it in options]
+    if not picks:
+        return None
+    mejor = max(picks, key=lambda p: p.score)
+    empatados = [p for p in picks if p.score >= mejor.score - TIE_BAND]
+    nuevos = [p for p in empatados if not _redundant(p.item, bs)]
+    return max(nuevos or empatados, key=lambda p: p.score)
+
+
+def improve(ctx: Context, picks: list[Pick], pool: list[Item],
+            context: list[Item] | None = None, rounds: int = 2) -> list[Pick]:
+    """Repasa la build ya armada mirando cada hueco con los OTROS cinco puestos.
+
+    El greedy elige cada ítem viendo solo los anteriores, nunca los posteriores: el mejor segundo
+    ítem puede no ser el mejor dentro de la build completa. Por eso el motor podía recomendar algo
+    que su propio veredicto (`judge`, que sí mira la build entera) llamaría "mejorable" —pasaba en
+    7 de cada 60 partidas de prueba— y por eso las razones de un ítem podían no cuadrar con los
+    ítems que acabaron a su lado.
+
+    De paso cada Pick se vuelve a puntuar en el contexto final, así que lo que se lee
+    ("+18 % de daño sobre lo que ya llevas") es cierto para ESTA build y no para la build a medias
+    en la que se eligió.
+    """
+    libres = [i for i, p in enumerate(picks) if not p.owned]
+    for _ in range(rounds):
+        cambio = False
+        for i in libres:
+            otros = [p.item for j, p in enumerate(picks) if j != i] + list(context or [])
+            bs = _state_of(otros)
+            ajenos = {it.id for it in otros}
+            actual = score_item(picks[i].item, ctx, bs)
+            mejor = best_of(ctx, [it for it in pool if it.id not in ajenos], bs)
+            # Cambiar tambien si empatan pero el actual repite un efecto y el otro no: el aviso
+            # "su efecto ya lo tenias" no puede quedarse encima de la propia recomendacion.
+            vale = mejor is not None and (
+                mejor.score > actual.score + SWAP_EPS
+                or (mejor.item.id != picks[i].item.id
+                    and _redundant(picks[i].item, bs) and not _redundant(mejor.item, bs)))
+            if vale and mejor is not None:
+                picks[i], cambio = mejor, True
+            else:
+                picks[i] = actual
+        if not cambio:
+            break
+    return picks
+
+
+def _order_key(p: Pick, ctx: Context) -> tuple[bool, bool, float]:
+    """En qué orden comprar lo elegido.
+
+    Dos reglas, las dos por el mismo motivo —que el valor de un ítem depende de CUÁNDO lo
+    tienes—: lo que se potencia mientras lo llevas va primero (cada minuto de más son cargas), y
+    la penetración porcentual y el daño crítico van al final porque multiplican lo que ya tengas
+    y al principio no hay nada que multiplicar.
+
+    Lo primero solo mientras quede partida para cargarlo: en el minuto 18 adelantar un ítem de
+    cargas ya no gana nada, y el orden vuelve a mandarlo el score.
+    """
+    pronto = bool(p.item.ramp) and ctx.ramp_share(p.item) >= RAMP_WORTH
+    tarde = any(p.item.stats.get(k) for k in LATE_STATS)
+    return (not pronto, tarde, -p.score)
 
 
 def assemble(ctx: Context, pool: list[Item], owned: list[Item], slots: int = 5,
-             exclude: set[int] | frozenset[int] = frozenset()) -> list[Pick]:
-    bs = BuildState()
+             exclude: set[int] | frozenset[int] = frozenset(),
+             context: list[Item] | None = None) -> list[Pick]:
+    """Los `slots` ítems de la build. `context` son ítems que cuentan pero no ocupan hueco
+    (las botas): si no entraran en la cuenta, la build se armaría como si el jugador fuera
+    descalzo y luego el veredicto, que sí las ve, no cuadraría con la recomendación."""
+    alrededor = list(context or [])
+    bs = _state_of(alrededor)
     fixed: list[Pick] = []
     for it in owned[:slots]:
         p = score_item(it, ctx, bs)
@@ -346,25 +558,61 @@ def assemble(ctx: Context, pool: list[Item], owned: list[Item], slots: int = 5,
     remaining = [it for it in pool if it.id not in taken]
     new: list[Pick] = []
     while len(fixed) + len(new) < slots and remaining:
-        best = max((score_item(it, ctx, bs) for it in remaining), key=lambda p: p.score)
+        best = best_of(ctx, remaining, bs)
+        if best is None:
+            break
         new.append(best)
         bs.add(best.item)
         remaining = [it for it in remaining if it.id != best.item.id]
-    new.sort(key=lambda p: (any(p.item.stats.get(k) for k in LATE_STATS), -p.score))
-    return fixed + new
+    # Lo ya comprado no se toca (es un hecho, no una sugerencia) pero SÍ cuenta como contexto.
+    todos = improve(ctx, fixed + new, [it for it in pool if it.id not in set(exclude)], alrededor)
+    fijos = [p for p in todos if p.owned]
+    nuevos = [p for p in todos if not p.owned]
+    nuevos.sort(key=lambda p: _order_key(p, ctx))
+    return fijos + nuevos
 
 
-def best_boots(ctx: Context, owned_boots: list[Item]) -> Pick | None:
+def best_boots(ctx: Context, owned_boots: list[Item], context: list[Item] | None = None) -> Pick | None:
+    """Las botas, vistas CON la build puesta.
+
+    Elegirlas en el vacío es lo que hacía que el motor recomendara unas Punteras de Acero
+    Revestidas junto a una Cota de Espinas y su propio veredicto las bajara al 3.º puesto de 7:
+    el anti-autoataque ya lo daba la cota, y las botas solo se enteraban si veían la build.
+    """
+    bs = _state_of(context or [])
     if owned_boots:
-        p = score_item(owned_boots[0], ctx)
+        p = score_item(owned_boots[0], ctx, bs)
         p.owned = True
         return p
-    picks = [score_item(it, ctx) for it in ctx.static.items.values() if it.is_boots]
-    return max(picks, key=lambda p: p.score) if picks else None
+    return best_of(ctx, [it for it in ctx.static.items.values() if it.is_boots], bs)
+
+
+def assemble_with_boots(ctx: Context, pool: list[Item], owned_main: list[Item],
+                        owned_boots: list[Item], slots: int = 5,
+                        exclude: set[int] | frozenset[int] = frozenset(),
+                        ) -> tuple[Pick | None, list[Pick]]:
+    """Botas + build, cada una viendo a la otra.
+
+    Hay un huevo y una gallina: las botas dependen de la build y la build de las botas. Se
+    resuelve en dos pasadas (botas a ciegas -> build con botas -> botas con build -> repaso de la
+    build), que es suficiente para que las dos cuadren entre sí y con el veredicto.
+    """
+    boots = best_boots(ctx, owned_boots)
+    picks: list[Pick] = []
+    for _ in range(3):
+        picks = assemble(ctx, pool, owned_main, slots, exclude,
+                         context=[boots.item] if boots is not None else None)
+        siguientes = best_boots(ctx, owned_boots, context=[p.item for p in picks])
+        if siguientes is None or (boots is not None and siguientes.item.id == boots.item.id):
+            boots = siguientes or boots
+            break
+        boots = siguientes
+    return boots, picks
 
 
 def situational(ctx: Context, pool: list[Item], build: list[Pick], n: int = 4) -> list[Pick]:
     taken = {p.item.id for p in build}
-    picks = [p for p in (score_item(it, ctx) for it in pool if it.id not in taken) if p.counter >= 0.3]
+    picks = [p for p in (score_item(it, ctx) for it in pool if it.id not in taken)
+             if p.counter >= SITUATIONAL_COUNTER]
     picks.sort(key=lambda p: (-p.counter, -p.score))
     return picks[:n]

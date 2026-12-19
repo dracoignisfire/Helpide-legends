@@ -16,7 +16,14 @@ Dos cosas, en dos vistas:
 
 ## Qué ves en Builds
 - **Tu objetivo**: al entrar a selección de campeón te sugiere uno de los cinco con su motivo.
-- **Builds**: opción A, una variante, y la del otro objetivo. Los ítems que ya compraste quedan fijos y marcados.
+- **Builds**: opción A, una variante (solo si de verdad cambia algo) y la del otro objetivo. Los
+  ítems que ya compraste quedan fijos y marcados.
+- **Cuándo comprar cada cosa**: el orden no es solo por puntuación. Lo que se potencia mientras lo
+  llevas (Corazón de Acero, Vara de las Edades, Flechas de Yun Tal…) va primero y te dice cuánto
+  vas a acumular si lo compras ya; la penetración porcentual y el crítico van al final, porque
+  multiplican lo que ya tengas. Pasado cierto minuto te avisa de lo contrario: que a ese ítem ya
+  no le daría tiempo a cargarse. Cuánto dura una partida de ARAM no está escrito a mano, sale de
+  la mediana de las partidas que bajó el crawler.
 - **Banca**: en selección de campeón te dice cuál de la banca encaja mejor con tus aliados y por qué;
   tu pick actual aparece al final como referencia.
 - **Lo que compraste**: veredicto de cada ítem tuyo (buena compra / sirve / había mejor) con su

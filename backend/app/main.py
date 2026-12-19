@@ -154,7 +154,11 @@ async def evaluate_purchase(body: EvaluateIn) -> dict[str, Any]:
         iid = encontrados[0]
     if body.mode and normalize_mode(body.mode) is None:
         raise HTTPException(422, f"Objetivo desconocido: «{body.mode}». Son: {', '.join(MODES)}")
-    s = situation(static, match.me, match.allies, match.enemies, body.mode or h.mode, h.priors)
+    # El mismo reloj que la build: `Situation` es lo que las mantiene de acuerdo, y un item que
+    # se potencia vale distinto segun lo que quede de partida.
+    minuto = match.game_time / 60.0 if match.phase == "in_game" and match.game_time > 0 else None
+    s = situation(static, match.me, match.allies, match.enemies, body.mode or h.mode, h.priors,
+                  minuto)
     if iid not in static.items:
         ref = static.refs.get(iid)
         if ref is None:

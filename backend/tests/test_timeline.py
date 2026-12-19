@@ -61,12 +61,13 @@ def test_el_historico_del_estado_omite_consumibles(static):
     assert out["events"][0]["at"] == 60 and out["events"][0]["side"] == "me"
 
 
-def _ctx(static, mode="damage"):
+def _ctx(static, mode="damage", confirmed=False):
     champ = static.champions["Jinx"]
     arche = archetype_of(champ, static)
     enemy = team_profile([Player("Soraka"), Player("Malphite")], static)
     return Context(static=static, me=champ, archetype=arche, mode=mode, enemy=enemy,
-                   ally=team_profile([], static), weights=weights_for(arche, mode, 0.9))
+                   ally=team_profile([], static), weights=weights_for(arche, mode, 0.9),
+                   mode_confirmed=confirmed)
 
 
 def test_un_item_que_no_encaja_sale_como_mejorable(static):
@@ -77,7 +78,18 @@ def test_un_item_que_no_encaja_sale_como_mejorable(static):
     assert "no lo ofrecería" in out[0]["label"]
     assert out[0]["alternative"] is not None
     textos = " ".join(out[0]["warnings"])
-    assert "defensivo" in textos and "elegiste hacer daño sostenido" in textos
+    assert "defensivo" in textos and "el objetivo sugerido es hacer daño sostenido" in textos
+
+
+def test_no_le_echa_en_cara_un_objetivo_que_no_eligio(static):
+    """"elegiste tanquear" cuando nadie eligio nada era el motor echandole en cara al jugador una
+    decision que tomo el propio motor."""
+    thornmail = static.items[6]
+    sugerido = review_purchases(_ctx(static), [thornmail], candidates(_ctx(static)))
+    elegido = review_purchases(_ctx(static, confirmed=True), [thornmail],
+                               candidates(_ctx(static, confirmed=True)))
+    assert any("el objetivo sugerido es" in w for w in sugerido[0]["warnings"])
+    assert any("elegiste" in w for w in elegido[0]["warnings"])
 
 
 def test_un_item_que_encaja_sale_bien(static):

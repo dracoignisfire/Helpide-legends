@@ -62,6 +62,13 @@ Se ve en http://localhost:8080 en otra pantalla o el celular. Nunca es overlay.
   la sinergia sin ninguna tabla: la velocidad de ataque rinde más con AD, el daño crítico no vale
   nada con 0 % de crítico, la armadura multiplica la vida. Supuestos explícitos (nivel 13, pelea
   de 10 s, 70 % del tiempo pegando) en las constantes del módulo.
+- NINGÚN texto puede contradecir la recomendación de al lado. Es la regla que más veces se ha
+  roto, así que se mide: el script de `docs/contradicciones.md` cuenta los casos sobre 60
+  partidas sintéticas (de ~409 casos a ~11). Dos cosas la rompían a cientos: nombrar como "choque" lo que solo eran
+  rendimientos decrecientes (165 casos) y poner un pero de ELECCIÓN a un ítem que el propio motor
+  acababa de elegir (171). Por eso `conflicts()` solo habla cuando hay una causa que nombrar
+  (efecto repetido, penetración que se pisa) y `_warnings()` recibe `would_buy` para callar los
+  peros de elección en lo que entra en la build.
 - backend/app/engine/synergy.py — las explicaciones, todas con número: lo que le FALTA a la build
   contra ese equipo (`build_gaps`: "anticuración contra Warwick"), con qué ítem se multiplica
   (`pair_gain` = cuánto más vale el ítem por tener el otro, medido con el MISMO score del motor),
@@ -69,6 +76,16 @@ Se ve en http://localhost:8080 en otra pantalla o el celular. Nunca es overlay.
   este equipo (`enemy_notes`, con la armadura/RM que llevan ahora). Las frases son plantillas en
   español; qué frase y con qué número lo decide el cálculo.
 - backend/app/engine/scoring.py — puntuación de ítems, elegibilidad, armado greedy de builds.
+  El armado NO es solo greedy: `improve()` repasa cada hueco con los otros cinco puestos. El
+  greedy elige cada ítem viendo solo los anteriores, así que la build final podía contener algo
+  que `judge` —que sí mira la build entera— llamaría "mejorable". `assemble_with_boots` resuelve
+  el huevo y la gallina de las botas (dependen de la build y la build de ellas) en dos pasadas,
+  porque elegirlas en el vacío hacía que el motor recomendara Punteras de Acero junto a una Cota
+  de Espinas y luego su propio veredicto las bajara al 3.º puesto.
+  `Context.minute` + `game_minutes` son el RELOJ: con ellos `stats_of()` cuenta de un ítem que se
+  potencia (`Item.ramp`) solo las cargas que le va a dar tiempo a juntar, y `timing_note()` dice
+  si conviene comprarlo pronto o si ya no le da tiempo. Así el Corazón de Acero vale 5.61 en el
+  minuto 1 y 3.93 en el 19, sin una regla aparte de "ítems tempranos".
   La ofensiva y la defensa las da el modelo de daño; los pesos por arquetipo (OFFENSE_WEIGHTS)
   quedan para la elegibilidad, el "encaja con tu campeón" y las stats que el modelo no simula
   (movimiento, maná, regeneración, tenacidad, poder de curación: RESIDUAL_STATS).
@@ -170,10 +187,20 @@ score = w_off·ofensiva + w_def·defensa + residual + counters + prior
   y la razón lo dice ("· parche 16.23"). `/api/health` reporta `statsPatch` con el que realmente usa.
   y la razón se vuelve el winrate condicionado ("Gana 54 % contra equipos con mucha curación").
   Con ≥200 partidas del campeón el pool lo reemplazan los ítems con pick rate ≥3 %.
+- el pool de candidatos: con datos reales el NÚCLEO lo manda la gente (pick rate ≥3 %), pero el
+  pick rate es popularidad y un ítem situacional es por definición de pick rate bajo. Filtrar por
+  popularidad borraba justo la clase de ítem que la app existe para encontrar (medido: Sona con
+  492 partidas -> 16 ítems, y Zhonya con counter 0.90 contra Brand y Zed fuera por un 1.2 % de
+  pick rate, mientras la pantalla imprimía "te falta un salvavidas" sin nada debajo). Así que los
+  ítems que responden a ESTE rival vuelven a entrar con el mismo corte que usa `situational()`
+  (SITUATIONAL_COUNTER): si el motor lo va a proponer como respuesta, tiene que poder elegirlo.
 - elegibilidad: ≥40 % del oro del ítem en stats que valora el arquetipo; ítems ≥75 % defensivos solo
   para primera línea. El aviso "solo el N % de su oro te sirve" se calla cuando el modelo no le da
   la razón: si no, le diría a un campeón cuya R escala con AP que el AP no le sirve.
-- 5 ítems greedy + botas; los ítems ya comprados se fijan primero; penetración % al final del orden.
+- 5 ítems greedy + botas + una pasada de mejora; los ítems ya comprados se fijan primero. El
+  ORDEN sale de cuándo rinde cada ítem: lo que se potencia mientras lo llevas va primero (cada
+  minuto son cargas) y la penetración % y el crítico al final (multiplican lo que ya tengas).
+  Lo primero solo mientras quede partida para cargarlo.
 - los cinco objetivos (MODES) no son pesos con nombre distinto: lo que los separa es `window`
   (cuánto dura la pelea de referencia: Reventar 3 s = un combo, DPS 16 s = autoataques manda) y
   `target` (contra quién se mide: Reventar apunta al enemigo más blando, Antitanque al más duro,
@@ -197,6 +224,10 @@ score = w_off·ofensiva + w_def·defensa + residual + counters + prior
 - docker compose run --rm --no-deps crawler python -m app.stats.crawler --aggregate-only
 - docker compose run --rm --no-deps crawler python -m app.stats.crawler --max-matches 50
 - docker compose run --rm --no-deps crawler python -m app.stats.backtest --per-champion
+- docker compose run --rm --no-deps backend python -m app.stats.contradictions
+  (cuenta las veces que el motor se contradice a si mismo; ver docs/contradicciones.md. Correrlo
+  ANTES y DESPUES de tocar scoring/synergy/review: es la unica forma de saber si una mejora de
+  los textos rompio otra cosa)
   (los comandos de stats van en el servicio `crawler`: el backend no recibe la clave a propósito)
 - docker compose logs -f backend
 - curl http://localhost:8000/api/debug/items   (auditar ítems tras cada parche)

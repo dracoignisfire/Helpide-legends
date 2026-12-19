@@ -116,6 +116,12 @@ class Item:
     is_boots: bool
     image: str
     components: tuple[int, ...] = ()  # el "from" de Data Dragon: la receta directa
+    # Lo que el item GANA mientras lo llevas (cargas permanentes), y en cuantos minutos llega a
+    # tope. Sale de data/item_overrides.json porque el texto no se puede parsear de forma fiable:
+    # el Corazon de Acero dice "grants 10% of the damage as max Health" sin la palabra
+    # "permanente". Con esto el motor sabe que comprarlo pronto rinde mas que comprarlo tarde.
+    ramp: dict[str, float] = field(default_factory=dict)
+    ramp_minutes: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -303,11 +309,13 @@ def build_items(version: str, en: dict, loc: dict | None, overrides: dict) -> di
         stats = parse_stats(desc)
         stats.update(ov.get("stats") or {})
         effects = (detect_effects(desc) | set(ov.get("add") or [])) - set(ov.get("remove") or [])
+        ramp = {k: float(v) for k, v in (ov.get("ramp") or {}).items() if k != "minutes"}
         out[int(sid)] = Item(
             id=int(sid), name=(data_loc.get(sid) or it).get("name", name_en), name_en=name_en,
             gold=total, tags=tags, stats=stats, effects=effects, is_boots=is_boots,
             image=f"{DDRAGON}/cdn/{version}/img/item/{sid}.png",
             components=tuple(int(c) for c in (it.get("from") or []) if str(c).isdigit()),
+            ramp=ramp, ramp_minutes=float((ov.get("ramp") or {}).get("minutes") or 10.0),
         )
     return out
 
@@ -430,6 +438,8 @@ async def _cached_json(client: httpx.AsyncClient, path: Path, url: str, optional
 def _warn_unknown(static: StaticData, item_overrides: dict, items_en: dict) -> None:
     names = {it.get("name") for it in (items_en.get("data") or {}).values()}
     for name in item_overrides:
+        if name.startswith("_"):
+            continue  # claves de comentario del propio JSON, no nombres de items
         if name not in names:
             log.warning("item_overrides.json: '%s' no existe en este parche", name)
     for list_name, keys in static.champ_lists.items():

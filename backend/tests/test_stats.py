@@ -126,18 +126,40 @@ def test_priors_dan_pool_y_razon_condicionada(db, static, tmp_path):
     assert priors.for_champion("16.23.1", "Malphite", conds) is None
 
 
-def test_el_pool_de_stats_reemplaza_al_de_reglas(db, static, tmp_path):
+def _priors_de_disco(db, tmp_path, **kw):
     path = tmp_path / "stats.sqlite"
     disk = connect(path)
     db.backup(disk)
     disk.close()
-    priors = SqlitePriors(path, min_matches=80, min_pick_rate=0.1)
-    rec = recommend(static, Player("Jinx"), [], [Player("Soraka")] * 5, "damage", priors)
+    return SqlitePriors(path, **kw)
+
+
+def test_el_nucleo_del_pool_lo_mandan_los_datos(db, static, tmp_path):
+    """Con datos reales el ítem de todos los días lo elige la gente, no las reglas: Thornmail
+    entra aunque la elegibilidad por arquetipo lo rechace para una tiradora."""
+    priors = _priors_de_disco(db, tmp_path, min_matches=80, min_pick_rate=0.1)
+    # Enemigos que no piden nada en concreto: así solo se ve el núcleo.
+    rec = recommend(static, Player("Jinx"), [], [Player("Caitlyn")] * 5, "damage", priors)
     assert rec["priorsSource"] == "stats" and rec["statsPool"] is True
-    # El pool son los 3 ítems vistos en los datos; Thornmail entra aunque las reglas lo rechacen.
     assert {i["id"] for i in rec["builds"][0]["items"]} <= {1, 2, 6}
     razones = [r for i in rec["builds"][0]["items"] for r in i["reasons"]]
     assert any("Lo compra el" in r or "contra equipos" in r for r in razones)
+
+
+def test_la_respuesta_al_rival_entra_aunque_nadie_la_compre(db, static, tmp_path):
+    """El pick rate es popularidad, y un ítem situacional es de pick rate bajo por definición.
+
+    Mortal Reminder no está en los datos de Jinx, pero contra cinco Sorakas es LA respuesta
+    (anticuración). Antes el pool por popularidad lo borraba y la app acababa anunciando "a tu
+    build le falta anticuración" sin nada debajo que lo cubriera.
+    """
+    priors = _priors_de_disco(db, tmp_path, min_matches=80, min_pick_rate=0.1)
+    rec = recommend(static, Player("Jinx"), [], [Player("Soraka")] * 5, "damage", priors)
+    assert rec["statsPool"] is True
+    alcanzables = {i["id"] for i in rec["builds"][0]["items"]} | {i["id"] for i in rec["situational"]}
+    assert 3 in alcanzables, "la anticuración tiene que ser alcanzable contra un equipo que se cura"
+    # Y el hueco ya no se anuncia solo: o lo cubre la build, o hay con qué cubrirlo
+    assert not (rec["gaps"] and not rec["situational"])
 
 
 def test_sin_base_el_motor_se_queda_con_sus_reglas(static, tmp_path):

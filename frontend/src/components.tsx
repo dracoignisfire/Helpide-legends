@@ -36,6 +36,14 @@ export function Section({ id, eyebrow, title, children }: {
 }
 
 /** Lo que el ítem le suma a ESTA build, en números: es la justificación de un vistazo. */
+/** Lo que el reloj dice del ítem. Va en su propia línea porque es un consejo de CUÁNDO, no de
+ *  cuánto: "cómpralo pronto" no cabe como un número al lado de los porcentajes. */
+export function TimingNote({ why }: { why: ItemWhy }) {
+  if (!why.timing) return null;
+  const pronto = why.timing.startsWith("Cómpralo");
+  return <p className={`timing ${pronto ? "soon" : "late"}`}>{why.timing}</p>;
+}
+
 export function GainChips({ why }: { why: ItemWhy }) {
   const chips: string[] = [];
   if ((why.damage ?? 0) >= 0.04) chips.push(`+${pct(why.damage ?? 0)} daño`);
@@ -257,6 +265,7 @@ export function BuildCard({ build, open = true }: { build: Build; open?: boolean
           <div className="grow">
             <strong>{it.name}</strong>{it.owned && <span className="badge">comprado</span>}
             <GainChips why={it} />
+            <TimingNote why={it} />
             <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
             <WhyDetails why={it} />
             {!it.owned && <ItemRecipe parts={it.recipe} />}
@@ -488,6 +497,7 @@ function VerdictBody({ v, onPick }: { v: ItemVerdict; onPick?: (name: string) =>
     <>
       <p className="muted small nomargin">{v.label}</p>
       <GainChips why={v} />
+      <TimingNote why={v} />
       <ul className="reasons">
         {v.reasons.map((r) => <li key={r}>{r}</li>)}
         {v.warnings.map((w) => <li className="warn" key={w}>{w}</li>)}

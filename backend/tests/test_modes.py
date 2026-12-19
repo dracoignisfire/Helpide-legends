@@ -7,9 +7,17 @@ aquí con datos sintéticos.
 import pytest
 
 from app.engine.match import Player
-from app.engine.profiles import archetype_of
+from app.engine.profiles import archetype_of, stat_gold
 from app.engine.recommender import evaluate, recommend, situation, suggest_mode
-from app.engine.scoring import MODES, is_damage_mode, normalize_mode
+from app.engine.scoring import (
+    DEFENSE_STATS,
+    MODES,
+    assemble,
+    candidates,
+    is_damage_mode,
+    normalize_mode,
+    score_item,
+)
 from app.static_data import Item
 
 
@@ -75,21 +83,49 @@ def test_el_dano_por_porcentaje_de_vida_sube_en_antitanque(static):
                              stats={"ad": 45, "as": 25}, effects={"max_hp_dmg"}, is_boots=False,
                              image="")
     gordos = [Player("Malphite"), Player("Sett"), Player("Darius")]
-    anti = recommend(static, Player("Jinx"), [], gordos, "antitank")
-    dps = recommend(static, Player("Jinx"), [], gordos, "dps")
-    puesto = {r["id"]: i for i, r in enumerate(anti["builds"][0]["items"])}
-    otro = {r["id"]: i for i, r in enumerate(dps["builds"][0]["items"])}
-    assert 950 in puesto and 950 in otro
-    assert puesto[950] <= otro[950]  # en antitanque va igual o antes
+    martillo = static.items[950]
+    # Se mide el mecanismo (cuánto vale el efecto en cada objetivo) y no si entra en el top 5:
+    # con un pool de catorce ítems eso depende más del pool que del modo.
+    anti = _sit(static, "Jinx", gordos, "antitank").context()
+    dps = _sit(static, "Jinx", gordos, "dps").context()
+    pa, pd = score_item(martillo, anti), score_item(martillo, dps)
+    assert pa.counter > pd.counter and pa.score > pd.score
+    assert any("% de vida" in r for r in pa.reasons)
 
 
-def test_tanquear_y_luchar_no_dan_la_misma_build(static):
+def _defensa(static, rec) -> float:
+    """Cuánto oro de la build va a resistencias y vida: con eso se mide un objetivo, no con
+    comparar conjuntos. Dos objetivos PUEDEN coincidir en los cinco ítems cuando el pool es
+    pequeño (pasa también con el pool real, en ~3 de cada 20 partidas); lo que no puede pasar es
+    que tanquear no sea más defensivo que pegar."""
+    return sum(stat_gold(static.items[i].stats, DEFENSE_STATS) for i in ids(rec))
+
+
+def test_luchar_queda_entre_tanquear_y_el_dano_puro(static):
     """Luchar es pegar sin caerse: ni la build de tanque ni la de daño puro."""
     enemigos = [Player("Zed"), Player("Caitlyn"), Player("Darius")]
-    tank = set(ids(recommend(static, Player("Sett"), [], enemigos, "tank")))
-    luchar = set(ids(recommend(static, Player("Sett"), [], enemigos, "bruiser")))
-    dps = set(ids(recommend(static, Player("Sett"), [], enemigos, "dps")))
-    assert tank != luchar and luchar != dps
+    tank = _defensa(static, recommend(static, Player("Sett"), [], enemigos, "tank"))
+    luchar = _defensa(static, recommend(static, Player("Sett"), [], enemigos, "bruiser"))
+    dps = _defensa(static, recommend(static, Player("Sett"), [], enemigos, "dps"))
+    assert tank >= luchar >= dps and tank > dps
+
+
+def test_el_motor_no_recomienda_lo_que_su_propio_veredicto_criticaria(static):
+    """El greedy elegía cada ítem viendo solo los anteriores, así que la build final podía
+    contener algo que `judge` —que sí mira la build entera— llamaría "mejorable"."""
+    from app.engine.review import judge, pool_for
+    enemigos = [Player("Soraka"), Player("Malphite"), Player("Darius")]
+    for modo in ("tank", "bruiser", "dps", "burst", "antitank"):
+        s = _sit(static, "Sett", enemigos, modo)
+        ctx = s.context()
+        pool = candidates(ctx)
+        objetos = [p.item for p in assemble(ctx, pool, [])]
+        for it in objetos:
+            otros = [o for o in objetos if o.id != it.id]
+            v = judge(ctx, it, otros, pool_for(ctx, it, pool))
+            assert v.verdict != "mejorable", (
+                f"[{modo}] el motor recomienda {it.name_en} y su veredicto lo llama mejorable "
+                f"({v.rank}/{v.pool})")
 
 
 @pytest.mark.parametrize(("champ", "espera"), [

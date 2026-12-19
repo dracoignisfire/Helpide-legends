@@ -56,15 +56,35 @@ MULTIPLIER_STATS = frozenset({"as", "crit", "crit_dmg", "armor_pen", "lethality"
 PART_FX = 0.5
 
 
-def _warnings(item: Item, ctx: Context, others: list[Item], pick: Pick) -> list[str]:
+def _objetivo(ctx: Context) -> str:
+    """"elegiste tanquear" solo si de verdad lo eligio; si no, el objetivo lo puso el motor."""
+    verbo = MODES[ctx.mode].verb
+    return f"elegiste {verbo}" if ctx.mode_confirmed else f"el objetivo sugerido es {verbo}"
+
+
+def _warnings(item: Item, ctx: Context, others: list[Item], pick: Pick,
+              would_buy: bool = False) -> list[str]:
     """Los peros, en orden de lo más concreto a lo más general.
 
     El primero es el que el jugador pidió poder leer: "no tiene sinergia con lo que ya tienes",
     pero con el ítem con el que se pisa y cuánto le cuesta.
+
+    `would_buy` = el ítem entra en lo que el motor compraría (está entre los primeros del
+    ranking). Entonces se callan los peros que hablan de la ELECCIÓN y no del ítem ("es
+    defensivo y elegiste pegar"): el motor acababa de elegirlo él mismo, así que el aviso
+    contradice la recomendación de al lado. En 60 partidas de prueba eso pasaba 171 veces, y a un
+    Tryndamere en Luchar le ponía el mismo pero a los cuatro ítems de su propia build.
+    Los peros sobre el ÍTEM (efecto repetido, penetración que se pisa, nada que multiplicar) se
+    dicen igual: esos siguen siendo verdad aunque el ítem sea la mejor opción.
     """
     out: list[str] = []
     fit = fit_share(item, ctx)
     for c in conflicts(ctx, item, others):
+        # El efecto repetido ya tiene su propia linea mas abajo, y decirlo dos veces (una como
+        # "rinde un 5 % menos" y otra como "el efecto ya lo da X") se leia como dos problemas
+        # distintos cuando es el mismo, y encima el porcentaje venia de anular ese mismo efecto.
+        if item.effects & c.item.effects:
+            continue
         out.append(f"Con {c.item.name} rinde un {abs(round(c.gain * 100))} % menos: {c.why}")
     if (pick.damage < LOW_GAIN and not item.is_boots
             and item.stats.keys() & MULTIPLIER_STATS):
@@ -72,20 +92,24 @@ def _warnings(item: Item, ctx: Context, others: list[Item], pick: Pick) -> list[
                    "rinde más cuando ya llevas daño base")
     # El "encaja con el arquetipo" es la regla vieja (oro x peso), asi que solo se dice cuando el
     # modelo esta de acuerdo: si no, le diria "no te sirve el AP" a un campeon cuya R escala con AP.
-    if (fit < LOW_FIT and not item.is_boots
+    if (fit < LOW_FIT and not item.is_boots and not would_buy
             and pick.damage < 2 * LOW_GAIN and pick.survival < 2 * LOW_GAIN):
         out.append(f"Solo el {round(fit * 100)} % de su oro va a stats que aprovecha un "
                    f"{ARCHETYPE_LABELS[ctx.archetype]}")
-    repetidos = sorted({fx for o in others for fx in (o.effects & item.effects)})
-    if repetidos:
+    if any(o.effects & item.effects for o in others):
         quien = ", ".join(o.name for o in others if o.effects & item.effects)
-        out.append(f"Su efecto ya lo tenías con {quien}: el segundo aporta poco")
+        # Si el motor lo compraría igual, el efecto repetido no es un pero: es el dato de POR QUÉ
+        # sigue valiendo (por las stats). Dicho como pero contradecía a la recomendación de al lado.
+        out.append(f"El efecto ya lo da {quien}: este entra por sus stats, no por el efecto"
+                   if would_buy else
+                   f"Su efecto ya lo tenías con {quien}: el segundo aporta poco")
     if any(item.stats.get(k) and any(o.stats.get(k) for o in others) for k in EXCLUSIVE_STATS):
         out.append("Dos ítems de penetración porcentual se pisan entre sí")
-    if is_damage_mode(ctx.mode) and is_defensive(item) and ctx.archetype not in FRONTLINE:
-        out.append(f"Es un ítem defensivo y elegiste {MODES[ctx.mode].verb}")
-    if not is_damage_mode(ctx.mode) and stat_gold(item.stats, DEFENSE_STATS) == 0:
-        out.append(f"No da nada de resistencias y elegiste {MODES[ctx.mode].verb}")
+    if (is_damage_mode(ctx.mode) and is_defensive(item) and ctx.archetype not in FRONTLINE
+            and not would_buy):
+        out.append(f"Es un ítem defensivo y {_objetivo(ctx)}")
+    if not is_damage_mode(ctx.mode) and stat_gold(item.stats, DEFENSE_STATS) == 0 and not would_buy:
+        out.append(f"No da nada de resistencias y {_objetivo(ctx)}")
     return out
 
 
@@ -137,9 +161,12 @@ def judge(ctx: Context, item: Item, others: list[Item], pool: list[Item]) -> Ver
         bueno, aceptable = ((BOOTS_GOOD, BOOTS_OK) if item.is_boots
                             else (GOOD_RANK, max(GOOD_RANK, round(total * OK_SHARE))))
         veredicto = "buena" if rank <= bueno else "ok" if rank <= aceptable else "mejorable"
+    # "Lo compraria el motor" = cabe en los huecos de la build (o es LA bota). Es el mismo corte
+    # con el que se decide el veredicto, asi que el aviso no puede contradecir a la etiqueta.
+    compraria = ofrecido and rank <= (BOOTS_GOOD if item.is_boots else GOOD_RANK)
     return Verdict(pick=mio, rank=rank, pool=total, offered=ofrecido, verdict=veredicto,
                    alternative=mejor if veredicto != "buena" else None,
-                   warnings=_warnings(item, ctx, others, mio))
+                   warnings=_warnings(item, ctx, others, mio, compraria))
 
 
 def _alt_out(pick: Pick | None) -> dict | None:
@@ -154,7 +181,7 @@ def _base_out(v: Verdict, label: str, detail: dict | None = None) -> dict:
     return {"id": it.id, "name": it.name, "image": it.image, "gold": it.gold,
             "score": round(v.pick.score, 2), "rank": v.rank, "pool": v.pool,
             "verdict": v.verdict, "label": label, "reasons": v.pick.reasons,
-            "damage": v.pick.damage, "survival": v.pick.survival,
+            "damage": v.pick.damage, "survival": v.pick.survival, "timing": v.pick.timing,
             "warnings": v.warnings, "alternative": _alt_out(v.alternative), **(detail or {})}
 
 

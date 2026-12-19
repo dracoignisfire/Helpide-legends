@@ -5,7 +5,7 @@ import type { AppState, ItemPick, Mode, Recommendation } from "./types";
 import {
   AugmentPanel, BenchRanking, BuildCard, ChampList, GainChips, ItemEvaluator, ItemIcon, ItemRecipe,
   KitPanel, ManualPanel, ModeSelector, ProfileBars, PurchaseReview, Section, TeamStats,
-  TimelinePanel, WhyDetails,
+  TimelinePanel, TimingNote, WhyDetails,
 } from "./components";
 
 const STATUS_LABEL: Record<AppState["status"], string> = {
@@ -38,6 +38,7 @@ function NextItem({ item, enGame }: { item: ItemPick; enGame: boolean }) {
           <strong>{item.name}</strong>
           <span className="gold small">{item.gold.toLocaleString("es-CO")} de oro</span>
           <GainChips why={item} />
+          <TimingNote why={item} />
           <ul className="reasons">{item.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
           <WhyDetails why={item} open />
           <ItemRecipe parts={item.recipe} />
@@ -137,6 +138,7 @@ function BuildsView({ state, rec, chooseMode }: {
                       <div className="grow">
                         <strong>{it.name}</strong>
                         <GainChips why={it} />
+                        <TimingNote why={it} />
                         <ul className="reasons">{it.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
                         <WhyDetails why={it} />
                       </div>
@@ -213,6 +215,13 @@ export default function App() {
             {rec.priorsSource === "stats"
               ? `📊 partidas reales${rec.priorsPatch ? ` · ${rec.priorsPatch}` : ""}`
               : "📐 reglas"}
+          </span>
+        )}
+        {/* Con qué reloj puntuó: lo que se potencia vale distinto según lo que quede, así que
+            el jugador tiene que poder ver de dónde sale ese consejo. */}
+        {view === "builds" && rec?.minute !== null && rec !== null && (
+          <span className="tag" title={`Una partida de ARAM dura ${rec.gameMinutes} min de mediana, medido de las partidas de la base`}>
+            ⏱ min {Math.round(rec.minute ?? 0)} · quedan ~{rec.remainingMinutes}
           </span>
         )}
         {state?.patch && <span className="tag">Parche {state.patch}</span>}

@@ -99,6 +99,7 @@ class SqlitePriors:
         self.min_weight_matches = min_weight_matches
         self._cache: dict[tuple[str, str], ChampionPriors | None] = {}
         self._available: bool | None = None
+        self._minutes: float | None = None
         self._stamp: float | None = None
 
     def _mtime(self) -> float:
@@ -145,6 +146,29 @@ class SqlitePriors:
         except sqlite3.Error:
             return []
         return sorted((r["patch"] for r in rows), key=_version_key, reverse=True)
+
+    def game_minutes(self) -> float | None:
+        """La mediana de duracion de las partidas de la base, en minutos.
+
+        Se cachea: se consulta en cada puntuacion y la respuesta solo cambia cuando el crawler
+        trae partidas nuevas. Las de menos de 5 min son remakes y no cuentan.
+        """
+        if self._minutes is not None:
+            return self._minutes or None
+        self._minutes = 0.0
+        if not self.available:
+            return None
+        try:
+            with self._connect() as conn:
+                row = conn.execute(
+                    "SELECT AVG(duration) FROM (SELECT duration FROM match WHERE duration > 300"
+                    " ORDER BY duration LIMIT 2 - (SELECT COUNT(*) FROM match WHERE duration > 300) % 2"
+                    " OFFSET (SELECT (COUNT(*) - 1) / 2 FROM match WHERE duration > 300))").fetchone()
+        except sqlite3.Error:
+            return None
+        if row and row[0]:
+            self._minutes = float(row[0]) / 60.0
+        return self._minutes or None
 
     def patch_to_use(self, patch: str) -> str | None:
         """El parche pedido, o el anterior mas cercano si ese todavia no tiene datos."""

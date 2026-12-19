@@ -303,6 +303,14 @@ details.build-fold > .build { margin-top: 8px; }
 }
 .gaps strong { color: var(--warn); }
 
+/* Consejo de CUANDO comprarlo: el item se potencia mientras lo llevas, o ya no da tiempo */
+.timing {
+  margin: 6px 0 0; padding: 5px 9px; font-size: 12px; line-height: 1.4; border-radius: 0 7px 7px 0;
+  background: var(--inset); border-left: 2px solid var(--line);
+}
+.timing.soon { border-left-color: var(--ok); color: var(--dim); }
+.timing.late { border-left-color: var(--warn); color: var(--muted); }
+
 /* --- veredictos --- */
 .verdict {
   font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700;

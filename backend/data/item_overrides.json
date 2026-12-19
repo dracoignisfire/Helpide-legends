@@ -1,5 +1,6 @@
 {
   "_comment": "Nombre EXACTO en inglés (Data Dragon en_US). add/remove efectos o stats forzadas. Revisa /api/debug/items tras cada parche.",
+  "_comment_ramp": "ramp = lo que el ítem GANA mientras lo llevas (cargas permanentes) y en cuántos minutos llega a tope. El motor lo cuenta en proporción a los minutos que le queden a la partida (mediana medida de /cache/stats.sqlite), así que un ítem que se potencia rinde más comprado pronto y deja de valer la pena comprado tarde. No se puede sacar del texto: el Heartsteel dice 'grants 10% of the damage as max Health', sin la palabra 'permanently'. Cada entrada dice de dónde sale su número; donde el texto no da una cifra cerrada es una ESTIMACIÓN conservadora, y vale más una estimación baja que fingir que el ítem no se potencia.",
   "Zhonya's Hourglass": {"add": ["stasis"]},
   "Banshee's Veil": {"add": ["spellshield"]},
   "Edge of Night": {"add": ["spellshield"]},
@@ -21,6 +22,35 @@
   "Mortal Reminder": {"add": ["grievous"]},
   "Chempunk Chainsword": {"add": ["grievous"]},
   "Kaenic Rookern": {"add": ["magic_shield"]},
-  "Heartsteel": {"remove": ["max_hp_dmg"]},
-  "Titanic Hydra": {"remove": ["max_hp_dmg"]}
+  "Titanic Hydra": {"remove": ["max_hp_dmg"]},
+
+  "Rod of Ages": {
+    "_fuente": "El texto lo dice exacto: 10 de vida, 30 de maná y 3 de AP cada 60 s, 10 veces.",
+    "ramp": {"hp": 100, "mana": 300, "ap": 30, "minutes": 10}
+  },
+  "Heartsteel": {
+    "remove": ["max_hp_dmg"],
+    "_fuente": "Carga al pegarle a un campeón cerca: 10 % del daño (70 + 6 % de tu vida máxima) como vida máxima permanente. Depende de cuánto pelees, así que 600 a los 12 min es una estimación baja para una pelea de ARAM constante.",
+    "ramp": {"hp": 600, "minutes": 12}
+  },
+  "Yun Tal Wildarrows": {
+    "_fuente": "El texto da el tope (25 % de crítico permanente al atacar); los minutos son estimación.",
+    "ramp": {"crit": 25, "minutes": 8}
+  },
+  "Manamune": {
+    "_fuente": "Manaflow acumula maná máximo hasta transformarse en Muramana (+AD por maná). Estimación conservadora del salto.",
+    "ramp": {"ad": 20, "mana": 250, "minutes": 10}
+  },
+  "Archangel's Staff": {
+    "_fuente": "Igual que Manamune pero en AP, hasta transformarse en Seraph's Embrace.",
+    "ramp": {"ap": 25, "mana": 250, "minutes": 10}
+  },
+  "Winter's Approach": {
+    "_fuente": "Manaflow hasta transformarse en Fimbulwinter; el maná se vuelve vida con Awe.",
+    "ramp": {"hp": 150, "mana": 250, "minutes": 10}
+  },
+  "Gluttonous Greaves": {
+    "_fuente": "0.6 % de omnivampirismo por participación en asesinato, hasta 10 veces (6 % al tope).",
+    "ramp": {"omnivamp": 6, "minutes": 12}
+  }
 }

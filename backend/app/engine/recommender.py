@@ -20,19 +20,19 @@ from .profiles import (
 )
 from .review import VERDICT_ORDER, evaluate_component, evaluate_item, review_purchases
 from .scoring import (
+    GAME_MINUTES,
     MODE_LABELS,
     MODES,
     Context,
     Pick,
-    assemble,
-    best_boots,
+    assemble_with_boots,
     candidates,
     is_damage_mode,
     normalize_mode,
     situational,
     weights_for,
 )
-from .synergy import build_gaps, explain, kit_summary
+from .synergy import actionable_gaps, explain, kit_summary
 from .timeline import Timeline
 
 _PROFILE_LABELS = {
@@ -59,6 +59,8 @@ _BY_ARCHETYPE: dict[str, tuple[str, str]] = {
 }
 # Desde aqui el equipo enemigo es lo bastante gordo como para que convenga ir a partirlo.
 TANKY_ENEMY = 0.6
+# Cuantos items tiene que cambiar la Opcion B para merecer ser otra opcion.
+MIN_VARIANT = 2
 
 
 def suggest_mode(archetype: str, allies: list[Player], static: StaticData,
@@ -123,7 +125,7 @@ def pick_out(static: StaticData, p: Pick | None, detail: dict | None = None) -> 
         return None
     return {"id": p.item.id, "name": p.item.name, "image": p.item.image, "gold": p.item.gold,
             "score": round(p.score, 2), "reasons": p.reasons, "owned": p.owned,
-            "damage": p.damage, "survival": p.survival,
+            "damage": p.damage, "survival": p.survival, "timing": p.timing,
             "recipe": recipe_out(static, p.item.id), **(detail or {})}
 
 
@@ -193,6 +195,7 @@ class Situation:
     champ: Champion
     archetype: str
     mode: str          # el modo activo (el elegido, o el sugerido si no eligió)
+    confirmed: bool    # ¿lo eligió el jugador? Si no, los textos no dicen "elegiste"
     suggested: str
     reason: str
     enemy: TeamProfile
@@ -201,6 +204,10 @@ class Situation:
     priors: PriorResult
     owned_main: list[Item]
     owned_boots: list[Item]
+    # Minuto de partida (None fuera de partida) y cuanto dura una de ARAM: con los dos, el motor
+    # sabe cuanto le queda y por tanto cuanto va a cargar un item que se potencia.
+    minute: float | None = None
+    game_minutes: float = GAME_MINUTES
 
     def context(self, mode: str | None = None) -> Context:
         m = normalize_mode(mode) or self.mode
@@ -208,7 +215,11 @@ class Situation:
                        enemy=self.enemy, ally=self.ally,
                        weights=weights_for(self.archetype, m, self.physical),
                        priors=self.priors.weights, prior_reasons=self.priors.reasons,
-                       pool_ids=self.priors.pool_ids)
+                       pool_ids=self.priors.pool_ids,
+                       # Preguntar por otro objetivo no es elegirlo: solo el activo puede estar
+                       # confirmado, y solo si el jugador lo confirmo.
+                       mode_confirmed=self.confirmed and m == self.mode,
+                       minute=self.minute, game_minutes=self.game_minutes)
 
     def contrast_mode(self) -> str:
         """El objetivo opuesto al activo, para la tercera build ("si prefieres...").
@@ -226,7 +237,8 @@ class Situation:
 
 
 def situation(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
-              mode: str | None = None, priors: Priors | None = None) -> Situation:
+              mode: str | None = None, priors: Priors | None = None,
+              minute: float | None = None) -> Situation:
     champ = static.champions[me.key]
     arche = archetype_of(champ, static)
     enemy, ally = team_profile(enemies, static), team_profile(allies, static)
@@ -236,10 +248,13 @@ def situation(static: StaticData, me: Player, allies: list[Player], enemies: lis
     owned = [static.items[i] for i in me.items if i in static.items]
     return Situation(static=static, champ=champ, archetype=arche,
                      mode=normalize_mode(mode) or suggested,
+                     confirmed=normalize_mode(mode) is not None,
                      suggested=suggested, reason=reason, enemy=enemy, ally=ally,
                      physical=physical_share(champ, static), priors=data,
                      owned_main=[i for i in owned if not i.is_boots],
-                     owned_boots=[i for i in owned if i.is_boots])
+                     owned_boots=[i for i in owned if i.is_boots],
+                     minute=minute,
+                     game_minutes=(priors and priors.game_minutes()) or GAME_MINUTES)
 
 
 def evaluate(s: Situation, item: Item) -> dict:
@@ -288,26 +303,35 @@ def _next_detail(ctx: Context, p: Pick | None, build: list[Pick], boots: Pick | 
 
 
 def recommend(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
-              mode: str | None = None, priors: Priors | None = None) -> dict:
-    s = situation(static, me, allies, enemies, mode, priors)
+              mode: str | None = None, priors: Priors | None = None,
+              minute: float | None = None) -> dict:
+    s = situation(static, me, allies, enemies, mode, priors, minute)
     active, owned_main, owned_boots = s.mode, s.owned_main, s.owned_boots
     data = s.priors
     ctx = s.context()
     pool = candidates(ctx)
-    main = assemble(ctx, pool, owned_main)
-    main_boots = best_boots(ctx, owned_boots)
+    main_boots, main = assemble_with_boots(ctx, pool, owned_main, owned_boots)
+    # De dónde pueden salir las RESPUESTAS a este equipo: el pool más las botas que todavía puede
+    # comprar (las Botas de Mercurio son la respuesta al control, y sin esto el hueco de control
+    # se anunciaba sin nada debajo). Es el mismo conjunto para enseñar los situacionales y para
+    # decidir si un hueco se puede accionar: si fueran dos, volvería a haber avisos sin salida.
+    answers = pool + [it for it in static.items.values()
+                      if it.is_boots and not any(o.id == it.id for o in owned_boots)]
     builds = [build_out(static, f"Opción A · {MODE_LABELS[active]}", main_boots, main, ctx)]
     first_new = next((p for p in main if not p.owned), None)
     if first_new is not None:
-        variant = assemble(ctx, pool, owned_main, exclude={first_new.item.id})
-        if {p.item.id for p in variant} != {p.item.id for p in main}:
+        vboots, variant = assemble_with_boots(ctx, pool, owned_main, owned_boots,
+                                              exclude={first_new.item.id})
+        # Una "variante" que cambia un solo ítem no es una alternativa, es la misma build con
+        # otro nombre: con el pool de un campeón concreto (~23 ítems) eso pasaba casi siempre.
+        if len({p.item.id for p in variant} - {p.item.id for p in main}) >= MIN_VARIANT:
             builds.append(build_out(static, f"Opción B · {MODE_LABELS[active]} (variante)",
-                                    best_boots(ctx, owned_boots), variant, ctx))
+                                    vboots, variant, ctx))
     other = s.contrast_mode()
     octx = s.context(other)
+    oboots, obuild = assemble_with_boots(octx, candidates(octx), owned_main, owned_boots)
     builds.append(build_out(static, f"Si prefieres {MODE_LABELS[other].lower()}",
-                            best_boots(octx, owned_boots), assemble(octx, candidates(octx), owned_main),
-                            octx))
+                            oboots, obuild, octx))
     return {
         "mode": active, "suggestedMode": s.suggested, "suggestedReason": s.reason,
         "archetype": s.archetype, "archetypeLabel": ARCHETYPE_LABELS[s.archetype], "builds": builds,
@@ -315,10 +339,12 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
         # Con que escala el campeon: se ensena una vez, no en cada item.
         "kit": kit_summary(ctx),
         "situational": [pick_out(static, p, explain(ctx, p.item, owned_main + owned_boots))
-                        for p in situational(ctx, pool, main)],
+                        for p in situational(ctx, answers, main)],
         # Lo que el equipo enemigo pide y la build de arriba no cubre. Va aqui y no en cada item:
-        # es un hueco de la BUILD, no un defecto del item que estes mirando.
-        "gaps": build_gaps(ctx, [p.item for p in main] + ([main_boots.item] if main_boots else [])),
+        # es un hueco de la BUILD, no un defecto del item que estes mirando. Y solo si hay algo
+        # al alcance que lo cubra: si no, el aviso no se puede accionar y queda colgado.
+        "gaps": actionable_gaps(ctx, [p.item for p in main]
+                                + ([main_boots.item] if main_boots else []), answers),
         "purchases": review_purchases(ctx, owned_main, pool),
         "nextItem": pick_out(static, first_new, _next_detail(ctx, first_new, main, main_boots)),
         "enemyProfile": profile_out(s.enemy, True),
@@ -327,6 +353,10 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
         "priorsSource": "stats" if data.reasons else "reglas",
         "statsPool": data.pool_ids is not None,
         "priorsPatch": data.patch,
+        # El reloj con el que se puntuo: lo que se potencia vale distinto segun cuanto quede.
+        "minute": round(s.minute, 1) if s.minute is not None else None,
+        "remainingMinutes": round(ctx.remaining),
+        "gameMinutes": round(s.game_minutes, 1),
     }
 
 
@@ -377,7 +407,10 @@ def build_state(match: Match, static: StaticData, mode: str | None,
     if match.phase == "champ_select":
         notes.append("Los enemigos se conocen al cargar: por ahora es una build base según tu equipo.")
     state["message"] = " ".join(notes)
-    rec = recommend(static, match.me, match.allies, match.enemies, mode, priors)
+    # El reloj solo cuenta dentro de la partida: en seleccion de campeon queda None y el motor
+    # puntua como si quedara la partida entera, que es justo lo que pasa.
+    minuto = match.game_time / 60.0 if match.phase == "in_game" and match.game_time > 0 else None
+    rec = recommend(static, match.me, match.allies, match.enemies, mode, priors, minuto)
     state.update(
         me=champ_out(static, match.me, True),
         allies=[champ_out(static, p) for p in match.allies],

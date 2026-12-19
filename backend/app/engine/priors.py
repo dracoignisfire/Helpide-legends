@@ -29,3 +29,12 @@ class Priors(Protocol):
     def for_champion(self, version: str, champion: str, enemy_conditions: set[str]) -> PriorResult | None:
         """None = sin datos suficientes: el motor se queda con sus reglas."""
         ...
+
+    def game_minutes(self) -> float | None:
+        """Cuanto dura una partida de ARAM, en minutos (mediana). None = sin datos.
+
+        Lo necesita el motor para saber cuanto le queda a la partida, y con eso cuanto va a poder
+        cargar un item que se potencia. Es un numero que cambia con los parches, asi que se mide
+        y no se escribe a mano.
+        """
+        ...

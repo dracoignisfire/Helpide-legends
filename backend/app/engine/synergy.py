@@ -21,10 +21,13 @@ from dataclasses import dataclass
 from ..static_data import Item
 from .damage import magic_mult, output, physical_mult
 from .profiles import GOLD_VALUE
-from .scoring import BuildState, Context, score_item
+from .scoring import EXCLUSIVE_STATS, BuildState, Context, score_item
 
 # Mínimos para que algo se cuente como sinergia: por debajo es ruido de redondeo y ensucia la UI.
 MIN_PAIR = 0.05     # el ítem tiene que rendir un 5 % más (o menos) por el otro
+# Por debajo de este valor absoluto el ítem casi no puntúa, y entonces el tanto por ciento de
+# `_pair` es ruido: un cambio minúsculo sobre una base minúscula sale como un 80 %.
+MIN_BASE = 0.25
 MIN_NOTE = 0.15     # un ratio de habilidad por debajo del 15 % no merece una frase
 # Cuando pasa menos de la mitad del daño, el enemigo está lo bastante blindado como para que
 # valga avisarlo: 0.55 son unos 82 de resistencia, que es lo que da un ítem defensivo.
@@ -88,24 +91,52 @@ COUNTER_GAPS: tuple[tuple[str, frozenset[str], str], ...] = (
 GAP_DIM = 0.5
 
 
-def build_gaps(ctx: Context, items: list[Item]) -> list[str]:
-    """Lo que este equipo enemigo pide y la build todavía no cubre, de más urgente a menos.
-
-    Responde a la pregunta correcta: no "¿este ítem es el counter?" (casi ninguno lo es), sino
-    "¿me falta algo contra ellos?". La tenacidad cuenta como control cubierto aunque sea una
-    stat y no un efecto.
-    """
+def covered_effects(items: list[Item]) -> set[str]:
+    """Los efectos que esta lista de ítems ya cubre. La tenacidad cuenta como quitar el control,
+    aunque sea una stat y no un efecto."""
     cubierto = {fx for it in items for fx in it.effects}
     if any(it.stats.get("tenacity") for it in items):
         cubierto.add("cleanse")
+    return cubierto
+
+
+def gap_rows(ctx: Context, items: list[Item]) -> list[tuple[float, frozenset[str], str]]:
+    """(fuerza, con qué efectos se cubre, cómo se le dice al jugador), de más urgente a menos.
+
+    Devuelve los efectos y no solo el texto para que quien llama pueda preguntarse lo siguiente:
+    ¿hay algo al alcance que cubra esto? Anunciar un hueco que no se puede cubrir es un callejón
+    sin salida, y era el caso en 9 de cada 60 partidas de prueba.
+    """
+    cubierto = covered_effects(items)
     huecos = []
     for dim, efectos, label in COUNTER_GAPS:
         fuerza = float(getattr(ctx.enemy, dim, 0.0))
         if fuerza >= GAP_DIM and not (efectos & cubierto):
             quien = ", ".join(ctx.enemy.top.get(dim) or []) or "este equipo"
-            huecos.append((fuerza, f"{label} contra {quien}"))
+            huecos.append((fuerza, efectos, f"{label} contra {quien}"))
     huecos.sort(key=lambda h: -h[0])
-    return [texto for _, texto in huecos]
+    return huecos
+
+
+def build_gaps(ctx: Context, items: list[Item]) -> list[str]:
+    """Lo que este equipo enemigo pide y la build todavía no cubre, de más urgente a menos.
+
+    Responde a la pregunta correcta: no "¿este ítem es el counter?" (casi ninguno lo es), sino
+    "¿me falta algo contra ellos?".
+    """
+    return [texto for _, _, texto in gap_rows(ctx, items)]
+
+
+def actionable_gaps(ctx: Context, items: list[Item], reachable: list[Item]) -> list[str]:
+    """Solo los huecos que el jugador puede hacer algo con ellos.
+
+    `reachable` son los ítems que el motor puede ofrecer ahora mismo. Un hueco que ningún ítem
+    alcanzable cubre no es un consejo: es el motor diciendo "te falta algo" y encogiéndose de
+    hombros. Eso se queda para el análisis de la partida terminada (ahí "nadie lo cubrió" SÍ
+    explica algo), no para la pantalla donde hay que gastar oro.
+    """
+    disponibles = covered_effects(reachable)
+    return [texto for _, efectos, texto in gap_rows(ctx, items) if efectos & disponibles]
 
 
 @dataclass(frozen=True)
@@ -139,6 +170,19 @@ def _state(items: list[Item]) -> BuildState:
     return bs
 
 
+def _pair(ctx: Context, item: Item, other: Item, rest: list[Item]) -> tuple[float, float]:
+    """(cuanto cambia en tanto por uno, lo que valia solo). Lo segundo es para poder descartar.
+
+    Un porcentaje sobre una base diminuta no dice nada: unas botas valen poco en el score, asi
+    que cualquier cambio absoluto minusculo sale como "-82 %". Por eso quien llama mira tambien
+    la base (MIN_BASE) antes de ensenar la frase.
+    """
+    sin_el = [o for o in rest if o.id not in (item.id, other.id)]
+    solo = _value(ctx, item, _state(sin_el))
+    con = _value(ctx, item, _state([*sin_el, other]))
+    return (con - solo) / max(abs(solo), 0.1), solo
+
+
 def pair_gain(ctx: Context, item: Item, other: Item, rest: list[Item]) -> float:
     """Cuánto MÁS (o menos) rinde `item` por tener `other`, con `rest` puesto en los dos casos.
 
@@ -146,10 +190,7 @@ def pair_gain(ctx: Context, item: Item, other: Item, rest: list[Item]) -> float:
     sobre lo que valía solo, que es como se puede decir en una frase: "+20 % junto a X".
     Positiva = se multiplican; negativa = se pisan.
     """
-    sin_el = [o for o in rest if o.id not in (item.id, other.id)]
-    solo = _value(ctx, item, _state(sin_el))
-    con = _value(ctx, item, _state([*sin_el, other]))
-    return (con - solo) / max(abs(solo), 0.1)
+    return _pair(ctx, item, other, rest)[0]
 
 
 def relevance(ctx: Context) -> dict[str, float]:
@@ -193,26 +234,44 @@ def pair_why(ctx: Context, item: Item, other: Item) -> str:
 
 
 def _anti_why(item: Item, other: Item) -> str:
-    repetidos = sorted(item.effects & other.effects)
-    if repetidos:
-        return "su efecto ya lo tienes y el segundo apenas suma"
-    if any(item.stats.get(k) and other.stats.get(k) for k in ("armor_pen", "magic_pen_pct")):
+    """Por que estos dos se pisan, o "" si no hay nada que nombrar.
+
+    Que dos items se multipliquen MENOS entre si es la forma normal de una build: el segundo
+    punto de AP rinde menos que el primero. Eso no es un defecto y no se puede accionar. Antes
+    salia igual, con el texto generico "no se multiplican", y el resultado era que el motor
+    contradecia su propia recomendacion: en 60 partidas de prueba, 165 avisos de choque entre
+    items que el mismo acababa de elegir, incluidas unas botas "un 82 % peor" por tenerlas.
+    Ahora solo se nombra el choque con causa: el efecto repetido y la penetracion que se pisa.
+    """
+    if item.effects & other.effects:
+        # No se dice como un error: contra un equipo magico los dos mejores items pueden traer
+        # los dos un escudo magico, y entonces comprarlos es lo correcto. Lo que hay que decir es
+        # que el segundo vale por lo que da en stats, no por repetir el efecto.
+        return "los dos traen el mismo efecto: el segundo vale por sus stats, no por el efecto"
+    if any(item.stats.get(k) and other.stats.get(k) for k in EXCLUSIVE_STATS):
         return "dos penetraciones porcentuales se pisan entre sí"
-    return "no se multiplican: el oro rinde más repartido"
+    return ""
 
 
 def synergies(ctx: Context, item: Item, others: list[Item], top: int = 3) -> list[Synergy]:
     """Con qué ítems de los que ya tienes (o de la build) se multiplica este, de mayor a menor."""
-    pares = [(pair_gain(ctx, item, o, others), o) for o in others if o.id != item.id]
-    buenos = [Synergy(item=o, gain=g, why=pair_why(ctx, item, o)) for g, o in pares if g >= MIN_PAIR]
+    pares = [(*_pair(ctx, item, o, others), o) for o in others if o.id != item.id]
+    buenos = [Synergy(item=o, gain=g, why=pair_why(ctx, item, o))
+              for g, base, o in pares if g >= MIN_PAIR and abs(base) >= MIN_BASE]
     buenos.sort(key=lambda s: -s.gain)
     return buenos[:top]
 
 
 def conflicts(ctx: Context, item: Item, others: list[Item], top: int = 2) -> list[Synergy]:
-    """Lo contrario: ítems con los que este se pisa. Es la mitad accionable del consejo."""
-    pares = [(pair_gain(ctx, item, o, others), o) for o in others if o.id != item.id]
-    malos = [Synergy(item=o, gain=g, why=_anti_why(item, o)) for g, o in pares if g <= -MIN_PAIR]
+    """Ítems con los que este se pisa POR UN MOTIVO que se pueda nombrar.
+
+    Sin motivo no hay frase (ver `_anti_why`): los rendimientos decrecientes son la forma normal
+    de una build y decirlos convierte cada recomendación en una contradicción.
+    """
+    pares = [(*_pair(ctx, item, o, others), o) for o in others if o.id != item.id]
+    malos = [Synergy(item=o, gain=g, why=por_que)
+             for g, base, o in pares
+             if g <= -MIN_PAIR and abs(base) >= MIN_BASE and (por_que := _anti_why(item, o))]
     malos.sort(key=lambda s: s.gain)
     return malos[:top]
 

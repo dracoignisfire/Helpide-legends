@@ -25,6 +25,9 @@ export interface ItemWhy {
   /** Cuánto sube el daño y el aguante SOBRE lo que ya llevas puesto (0.23 = +23 %). */
   damage?: number;
   survival?: number;
+  /** Lo que el reloj dice de este ítem: "cómpralo pronto, se potencia mientras lo llevas y suma
+   *  +600 de vida", o lo contrario cuando ya no le daría tiempo a cargarse. "" si no aplica. */
+  timing?: string;
   /** Con qué ítems de tu build se multiplica, de mayor a menor. */
   synergies?: SynergyLink[];
   /** Con qué ítems se pisa: la mitad accionable del consejo. */
@@ -89,6 +92,11 @@ export interface Recommendation {
   statsPool: boolean;
   /** Parche de los datos usados: puede ser uno atrás del actual recién salido el parche. */
   priorsPatch: string | null;
+  /** El reloj con el que se puntuó. `minute` es null fuera de partida (ahí se asume la partida
+   *  entera por delante). `gameMinutes` es la mediana medida de las partidas de la base. */
+  minute: number | null;
+  remainingMinutes: number;
+  gameMinutes: number;
 }
 
 export interface BenchPick {
