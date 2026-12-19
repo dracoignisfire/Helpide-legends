@@ -19,7 +19,7 @@ import time
 from ..config import settings
 from ..static_data import load_static_data
 from .aggregate import aggregate
-from .db import ARAM_QUEUES, connect, counts, enqueue, known_matches, mark_done, next_puuids, parse_match, save_match
+from .db import WANTED_QUEUES, connect, counts, enqueue, known_matches, mark_done, next_puuids, parse_match, save_match
 from .riot import RiotClient
 
 log = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ async def crawl(conn: sqlite3.Connection, client: RiotClient, riot_id: str, max_
             break
         puuid = pending[0]
         ids: list[str] = []
-        for queue in ARAM_QUEUES:
+        for queue in WANTED_QUEUES:
             ids += await client.match_ids(puuid, queue, count=ids_per_player, start_time=since)
         mark_done(conn, puuid)
         ya_estan = known_matches(conn, ids)

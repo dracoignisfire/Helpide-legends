@@ -35,6 +35,9 @@ class RawSnapshot:
     lcu_queue_id: int | None = None
     lcu_game_mode: str | None = None
     lcu_game_id: int | None = None
+    # El mapa, que en seleccion de campeon es el unico sitio de donde sale: ahi el Live Client
+    # (puerto 2999) todavia no existe y `mapNumber` no esta disponible.
+    lcu_map_id: int | None = None
     champ_select: dict | None = None
     live: dict | None = None
     # [(gameId, gano)] de las ultimas partidas, para completar resultados ya guardados
@@ -131,6 +134,8 @@ class DirectSource:
                     queue = game_data.get("queue") or {}
                     snap.lcu_queue_id = queue.get("id")
                     snap.lcu_game_mode = queue.get("gameMode")
+                    mapa = (session.get("map") or {}).get("id") or queue.get("mapId")
+                    snap.lcu_map_id = int(mapa) if isinstance(mapa, int) else None
                     gid = game_data.get("gameId")
                     snap.lcu_game_id = int(gid) if isinstance(gid, int) and gid > 0 else None
                 if snap.lcu_phase == "ChampSelect":
@@ -228,7 +233,8 @@ DEMO_LIVE = {
 
 class DemoSource:
     async def fetch(self) -> RawSnapshot:
-        return RawSnapshot(lcu_phase="InProgress", lcu_queue_id=450, lcu_game_mode="ARAM", live=DEMO_LIVE)
+        return RawSnapshot(lcu_phase="InProgress", lcu_queue_id=450, lcu_game_mode="ARAM",
+                           lcu_map_id=12, live=DEMO_LIVE)
 
     async def aclose(self) -> None:
         return None

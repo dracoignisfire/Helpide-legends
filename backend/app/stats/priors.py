@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ..engine.priors import PriorResult
 from ..engine.profiles import CONDITION_LABELS, CONDITIONS
-from .db import patch_key
+from .db import QUEUES_BY_MAP, patch_key
 
 
 def _version_key(patch: str) -> tuple[int, ...]:
@@ -99,7 +99,7 @@ class SqlitePriors:
         self.min_weight_matches = min_weight_matches
         self._cache: dict[tuple[str, str], ChampionPriors | None] = {}
         self._available: bool | None = None
-        self._minutes: float | None = None
+        self._minutes: dict[str, float] = {}
         self._stamp: float | None = None
 
     def _mtime(self) -> float:
@@ -115,6 +115,7 @@ class SqlitePriors:
             self._stamp = stamp
             self._cache.clear()
             self._available = None
+            self._minutes = {}
 
     @property
     def available(self) -> bool:
@@ -147,28 +148,35 @@ class SqlitePriors:
             return []
         return sorted((r["patch"] for r in rows), key=_version_key, reverse=True)
 
-    def game_minutes(self) -> float | None:
-        """La mediana de duracion de las partidas de la base, en minutos.
+    def game_minutes(self, map_key: str = "aram") -> float | None:
+        """La mediana de duracion de las partidas de ESE mapa, en minutos. None = sin datos.
 
-        Se cachea: se consulta en cada puntuacion y la respuesta solo cambia cuando el crawler
-        trae partidas nuevas. Las de menos de 5 min son remakes y no cuentan.
+        Por mapa porque no se parecen: un ARAM dura ~20 min y una partida de Grieta bastante mas,
+        y de ahi sale cuanto le va a dar tiempo a cargarse a un item que se potencia.
+
+        Se cachea por mapa: se consulta en cada puntuacion y solo cambia cuando el crawler trae
+        partidas nuevas. Las de menos de 5 min son remakes y no cuentan.
         """
-        if self._minutes is not None:
-            return self._minutes or None
-        self._minutes = 0.0
-        if not self.available:
+        if map_key in self._minutes:
+            return self._minutes[map_key] or None
+        self._minutes[map_key] = 0.0
+        colas = QUEUES_BY_MAP.get(map_key)
+        if not self.available or not colas:
             return None
+        marcas = ",".join("?" * len(colas))
+        donde = f"duration > 300 AND queue IN ({marcas})"
         try:
             with self._connect() as conn:
                 row = conn.execute(
-                    "SELECT AVG(duration) FROM (SELECT duration FROM match WHERE duration > 300"
-                    " ORDER BY duration LIMIT 2 - (SELECT COUNT(*) FROM match WHERE duration > 300) % 2"
-                    " OFFSET (SELECT (COUNT(*) - 1) / 2 FROM match WHERE duration > 300))").fetchone()
+                    f"SELECT AVG(duration) FROM (SELECT duration FROM match WHERE {donde}"
+                    f" ORDER BY duration LIMIT 2 - (SELECT COUNT(*) FROM match WHERE {donde}) % 2"
+                    f" OFFSET (SELECT (COUNT(*) - 1) / 2 FROM match WHERE {donde}))",
+                    colas * 3).fetchone()
         except sqlite3.Error:
             return None
         if row and row[0]:
-            self._minutes = float(row[0]) / 60.0
-        return self._minutes or None
+            self._minutes[map_key] = float(row[0]) / 60.0
+        return self._minutes[map_key] or None
 
     def patch_to_use(self, patch: str) -> str | None:
         """El parche pedido, o el anterior mas cercano si ese todavia no tiene datos."""

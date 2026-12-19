@@ -1,7 +1,8 @@
 # El nombre de la app
 
-Estado: **decidido**. La app se llama **Helpide Aram** desde el cambio de enfoque (builds +
-análisis de partidas). Lo de abajo es el análisis que llevó ahí y queda como registro; el único
+Estado: **decidido**. La app se llama **Helpide Legends** desde que dejó de ser solo de ARAM y
+pasó a entender también la Grieta del Invocador. Antes del cambio de alcance se llamó
+*Helpide Aram* durante unas horas, y antes *ARAM Counter Builder*. Lo de abajo es el análisis que llevó ahí y queda como registro; el único
 punto que seguía abierto (el volumen de caché) está resuelto: `docker-compose.yml` declara
 `cache` y `ollama` con `name:` fijo (`aram-counter_cache`, `aram-counter_ollama`), así que
 renombrar el proyecto de compose ya NO mueve los datos.
@@ -84,7 +85,7 @@ De lo más barato e inofensivo a lo que rompe cosas:
 
 ## Lo que se hizo
 
-Pasos 1 y 2 completos con el nombre **Helpide Aram**: texto visible (barra, `<title>`, README,
+Pasos 1 y 2 completos con el nombre **Helpide Legends**: texto visible (barra, `<title>`, README,
 `FastAPI(title=...)`, CLAUDE.md), `frontend/package.json` y, en `docker-compose.yml`, el `name:`
 del proyecto y el tag `image:` de backend y crawler.
 
@@ -94,4 +95,5 @@ Queda sin hacer, a propósito, renombrar la carpeta del repo: cambiaría la ruta
 ella la carpeta de memoria de Claude Code, y no se gana nada.
 
 Al levantar la primera vez con el nombre nuevo, los contenedores viejos quedan parados y hay que
-borrarlos a mano: `docker compose -p aram-counter down`.
+borrarlos a mano: `docker compose -p aram-counter down` (y, tras el segundo rename,
+`docker compose -p helpide-aram down`).

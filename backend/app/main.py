@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
         history.close()
 
 
-app = FastAPI(title="Helpide Aram", lifespan=lifespan)
+app = FastAPI(title="Helpide Legends", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 

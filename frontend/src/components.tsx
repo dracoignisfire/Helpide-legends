@@ -212,6 +212,7 @@ export function ChampList({ champs }: { champs: Champ[] }) {
           {c.image && <img src={c.image} alt={c.name} width={40} height={40} />}
           <div className="grow">
             <strong>{c.name}</strong> <span className="pill">{c.archetypeLabel}</span>
+            {/* Solo ARAM tiene ajustes de Riot: en la Grieta llega vacío y no se pinta nada. */}
             <AramMods mods={c.aram} />
           </div>
           <div className="mini-items">
@@ -467,7 +468,7 @@ export function ManualPanel({ active }: { active: boolean }) {
             <label className="row">
               <input type="checkbox" checked={mayhem} style={{ width: "auto" }}
                 onChange={(e) => setMayhem(e.target.checked)} />
-              ARAM: Mayhem
+              ARAM: Caos (Mayhem)
             </label>
             <button className="primary" onClick={() => void submit()} disabled={!me}>Calcular</button>
             {active && (

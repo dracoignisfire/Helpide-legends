@@ -1,18 +1,41 @@
-# CLAUDE.md — Helpide Aram
+# CLAUDE.md — Helpide Legends
 
 ## Qué es
 App local (Docker) con DOS vistas, que se eligen en el menú de la barra superior (la vista va en
 el hash de la URL: `#builds` / `#analisis`; no hay router, son dos):
 
-1. **Builds** (`#builds`): lee una partida de ARAM / ARAM: Mayhem en vivo y recomienda la build
-   para contrarrestar al equipo enemigo según el objetivo del jugador, uno de cinco (ver MODES en
-   engine/scoring.py): **Tanquear** (`tank`), **Luchar** (`bruiser`), **DPS** (`dps`),
-   **Reventar** (`burst`) y **Antitanque** (`antitank`).
+1. **Builds** (`#builds`): lee la partida en vivo y recomienda la build para contrarrestar al
+   equipo enemigo según el objetivo del jugador, uno de cinco (ver MODES en engine/scoring.py):
+   **Tanquear** (`tank`), **Luchar** (`bruiser`), **DPS** (`dps`), **Reventar** (`burst`) y
+   **Antitanque** (`antitank`).
 2. **Análisis de partidas** (`#analisis`): con la partida ya terminada, POR QUÉ se ganó o se
    perdió. Cruza el marcador final del cliente con el histórico de compras y con el MISMO motor
    de la build, puntuando los ítems finales contra los ítems finales del rival.
 
 Se ve en http://localhost:8080 en otra pantalla o el celular. Nunca es overlay.
+
+## Dos mapas
+Entiende **ARAM** (incluido Caos/Mayhem) y la **Grieta del Invocador** (normales y
+clasificatorias). `Match.map_key` -> `"aram"` | `"rift"`, y el mapa manda sobre el modo y la cola
+porque `mapNumber` lo da el propio juego y no miente; sin ninguno de los tres se asume ARAM.
+Lo que cambia con el mapa, y SOLO eso:
+- **la tienda**: el catálogo de ítems es uno solo (así el histórico y el análisis pueden nombrar
+  cualquier ítem que el jugador haya llevado) y cada ítem sabe en qué mapas se vende
+  (`Item.maps`); quien filtra es el motor (`in_shop`/`boots_in_shop`). Medido en 16.24.1: ARAM 112
+  ítems y 7 botas, Grieta 119 y 13 (las de nivel 3). Solo 3 finales son exclusivos de Grieta
+  (Ángel Guardián, Bastionbreaker, Hubris); el resto de la diferencia son botas.
+- **los multiplicadores de Riot** (`Champion.aram`): existen solo en ARAM. `profiles.aram_mods()`
+  es el único sitio que los lee, y en Grieta devuelve `{}`: aplicarlos allí falsearía el perfil.
+- **cuánto dura la partida**: se mide por mapa (`SqlitePriors.game_minutes(map_key)`). Si no hay
+  muestra de ese mapa se usa `FALLBACK_MINUTES` y el estado lo dice (`gameMinutesMeasured`), para
+  que el reloj no presuma de medido.
+- **el rol**: solo existe en Grieta (`Player.role`, normalizado en `match.role_of`). Sale de
+  `assignedPosition` en selección de campeón y de `position` en el Live Client. De momento ajusta
+  el objetivo sugerido (`_BY_ROLE`: soporte -> tanquear, tirador -> DPS).
+
+Lo que la app NO sabe de la Grieta, y por eso lo avisa en pantalla: runas, hechizos de invocador,
+objetivos (dragón/barón), fase de líneas y farmeo. Y los priors salen de partidas de ARAM hasta
+que el crawler junte muestra de Grieta (ya pide esas colas, ver `db.WANTED_QUEUES`).
 
 ## Reglas no negociables
 1. Solo lectura: GET a la LCU (credenciales del lockfile) y a la Live Client Data API (puerto 2999).
@@ -257,6 +280,9 @@ score = w_off·ofensiva + w_def·defensa + residual + counters + prior
 
 ## Datos y límites
 - ARAM: cola 450 / gameMode ARAM / mapa 12. Mayhem: cola 2400 / gameMode KIWI.
+  Grieta: colas 400/410/420/430/440/480/490/700/3140 / gameMode CLASSIC / mapa 11. Las listas
+  viven en `engine/match.py` y de ahí las toma `stats/db.py`: tenerlas dos veces garantiza que
+  un día el crawler baje una cola que el motor no reconoce.
 - El historial del propio cliente guarda ~20 partidas: lo que salga de ahí antes de que el hub
   baje su marcador final se queda sin análisis para siempre. Por eso se pide en cuanto se puede
   (cada vez que se está fuera de partida) y no al terminar la partida, que es cuando el cliente
@@ -268,7 +294,8 @@ score = w_off·ofensiva + w_def·defensa + residual + counters + prior
   aunque escuchen solo en 127.0.0.1, así que LIVE_SOURCE=direct funciona y el puente es plan B real.
 - Data Dragon publica copias de ítems de otros modos (Arena 12xxxx/22xxxx, throwback 77xxxx, Golden Spatula
   994403) marcadas como comprables en el mapa 12: se filtran por MODE_VARIANT_ID (ids de 6 cifras).
-- En 16.23.1 Guardian Angel trae maps["12"] = false, así que no hay ítem con `revive` en ARAM.
+- Guardian Angel trae maps["12"] = false: no hay ítem con `revive` en ARAM, pero sí en la Grieta.
+  Está en el catálogo marcado `maps={"rift"}` y es el motor quien lo deja fuera de un ARAM.
 - Lo que el modelo de daño NO sabe, y por eso no se presume en los textos: si aciertas las
   habilidades, el maná durante la pelea, los escudos de aliados, los aumentos de Mayhem y los
   efectos con texto propio (esos los puntúa EFFECT_COUNTERS). Los ratios se leen al rango máximo,

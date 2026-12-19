@@ -71,7 +71,10 @@ export interface KitSummary {
 
 export interface Champ {
   key: string; name: string; image: string; archetype: string; archetypeLabel: string;
+  /** Multiplicadores que Riot le aplica SOLO en ARAM; vacío en la Grieta. */
   aram: Record<string, number>; items: ItemBrief[]; isMe: boolean;
+  /** Rol asignado ("top", "jungla", "medio", "tirador", "soporte"). null en ARAM. */
+  role: string | null;
 }
 
 export interface Recommendation {
@@ -97,6 +100,10 @@ export interface Recommendation {
   minute: number | null;
   remainingMinutes: number;
   gameMinutes: number;
+  /** El mapa con el que se puntuó, y tu rol si el cliente lo dice. */
+  mapKey: "aram" | "rift"; mapLabel: string; role: string | null;
+  /** false = no hay partidas de este mapa en la base y la duración es un respaldo, no una medida. */
+  gameMinutesMeasured: boolean;
 }
 
 export interface BenchPick {
@@ -203,6 +210,7 @@ export interface Analysis {
   supported: true;
   gameId: string; win: boolean | null; durationSec: number; duration: string;
   gameMode: string | null; queue: number | null; startedAt: number | null;
+  mapKey: "aram" | "rift"; mapLabel: string;
   modeChosen: Mode | null; modeLabel: string | null; fromStart: boolean;
   /** La frase principal: el factor que más pesó, con su número. */
   headline: string;
@@ -238,7 +246,10 @@ export interface AppState {
   /** El catálogo de objetivos, en el orden en que se enseñan. */
   modes: ModeInfo[];
   status: "waiting" | "loading" | "champ_select" | "in_game" | "manual";
-  patch: string; isAram: boolean; isMayhem: boolean; gameMode: string | null; queueId: number | null;
+  patch: string; isAram: boolean; isRift: boolean; isMayhem: boolean;
+  /** En qué mapa se juega: decide la tienda y si valen los ajustes de ARAM. */
+  mapKey: "aram" | "rift"; mapLabel: string;
+  gameMode: string | null; queueId: number | null;
   mode: Mode | null; modeConfirmed: boolean; me: Champ | null; allies: Champ[]; enemies: Champ[];
   bench: Champ[]; benchRanking: BenchPick[]; augments: AugmentPick[]; timeline: GameTimeline;
   recommendation: Recommendation | null; message: string; updatedAt: number;

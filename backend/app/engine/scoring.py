@@ -25,9 +25,18 @@ LATE_STATS = ("armor_pen", "magic_pen_pct", "crit_dmg")
 # comparten `situational()` (que lo ensena) y `candidates()` (que lo deja entrar al pool): si
 # fueran dos numeros, el motor podria proponer un hueco que no puede cubrir.
 SITUATIONAL_COUNTER = 0.3
-# Cuanto dura una partida de ARAM cuando no hay base de datos de la que medirlo. Con
-# /cache/stats.sqlite sale de ahi: 19.9 min de mediana sobre 10.856 partidas al escribir esto.
-GAME_MINUTES = 20.0
+# Cuanto dura una partida cuando NO hay base de la que medirlo. Con /cache/stats.sqlite sale de
+# ahi, por mapa: 19.95 min de mediana sobre 10.856 partidas de ARAM al escribir esto. Para la
+# Grieta todavia no hay muestra (el crawler acaba de empezar a pedir esas colas), asi que de
+# momento vale el respaldo. Son dos numeros distintos porque las partidas no se parecen, y usar
+# el de ARAM en la Grieta haria que el motor dijera "ya no le da tiempo a cargarse" en el minuto
+# 15 de una partida a la que le quedan otros 15.
+FALLBACK_MINUTES = {"aram": 20.0, "rift": 30.0}
+GAME_MINUTES = FALLBACK_MINUTES["aram"]
+
+
+def fallback_minutes(map_key: str) -> float:
+    return FALLBACK_MINUTES.get(map_key, GAME_MINUTES)
 # Por debajo de esta parte de sus cargas, comprarlo "pronto" ya no es un argumento.
 RAMP_WORTH = 0.25
 # Como se nombra en una frase lo que gana un item con el tiempo.
@@ -159,6 +168,9 @@ class Context:
     # una partida de ARAM, que se mide de /cache/stats.sqlite y no se escribe a mano.
     minute: float | None = None
     game_minutes: float = GAME_MINUTES
+    # En que mapa se juega: decide que items hay en la tienda. El catalogo es uno solo para los
+    # dos mapas (para poder nombrar cualquier item del historico), asi que filtrar es cosa de aqui.
+    map_key: str = "aram"
 
     def __post_init__(self) -> None:
         """Deja listo el modelo de dano: kit del campeon, stats base y el enemigo medio.
@@ -413,12 +425,21 @@ def score_item(item: Item, ctx: Context, bs: BuildState | None = None) -> Pick:
     prior = ctx.priors.get(item.id, 0.0)
     if prior:
         total += 0.8 * prior
-        why = ctx.prior_reasons.get(item.id) or "Habitual en builds de ARAM de tu campeón"
+        why = ctx.prior_reasons.get(item.id) or "Habitual en las builds de tu campeón"
         reasons.append((0.8 * prior, why))
     reasons.sort(key=lambda r: -r[0])
     return Pick(item=item, score=round(total, 3), reasons=[w for _, w in reasons[:3]],
                 counter=round(counter, 3), damage=round(gain.damage_now, 4),
                 survival=round(gain.survival_now, 4), timing=timing)
+
+
+def in_shop(ctx: Context) -> list[Item]:
+    """Lo que de verdad se puede comprar en esta partida: el catalogo menos lo de otro mapa."""
+    return [it for it in ctx.static.items.values() if ctx.map_key in it.maps]
+
+
+def boots_in_shop(ctx: Context) -> list[Item]:
+    return [it for it in in_shop(ctx) if it.is_boots]
 
 
 def candidates(ctx: Context) -> list[Item]:
@@ -438,7 +459,7 @@ def candidates(ctx: Context) -> list[Item]:
     con el mismo corte con el que `situational()` decide qué enseñar: si el motor lo va a
     proponer como respuesta, tiene que poder elegirlo.
     """
-    sin_botas = [it for it in ctx.static.items.values() if not it.is_boots]
+    sin_botas = [it for it in in_shop(ctx) if not it.is_boots]
     if ctx.pool_ids is None:
         return [it for it in sin_botas if eligible(it, ctx)]
     nucleo = [it for it in sin_botas if it.id in ctx.pool_ids]
@@ -584,7 +605,7 @@ def best_boots(ctx: Context, owned_boots: list[Item], context: list[Item] | None
         p = score_item(owned_boots[0], ctx, bs)
         p.owned = True
         return p
-    return best_of(ctx, [it for it in ctx.static.items.values() if it.is_boots], bs)
+    return best_of(ctx, boots_in_shop(ctx), bs)
 
 
 def assemble_with_boots(ctx: Context, pool: list[Item], owned_main: list[Item],

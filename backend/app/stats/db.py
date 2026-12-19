@@ -11,7 +11,12 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-ARAM_QUEUES = (450, 2400)
+from ..engine.match import ARAM_QUEUES, RIFT_QUEUES
+
+# Las colas vienen de engine/match.py a proposito: tenerlas dos veces garantiza que un dia el
+# crawler baje una cola que el motor no reconoce, o al reves.
+QUEUES_BY_MAP = {"aram": tuple(sorted(ARAM_QUEUES)), "rift": tuple(sorted(RIFT_QUEUES))}
+WANTED_QUEUES = QUEUES_BY_MAP["aram"] + QUEUES_BY_MAP["rift"]
 _PATCH = re.compile(r"^(\d+)\.(\d+)")
 
 SCHEMA = """
@@ -107,7 +112,7 @@ def parse_match(raw: dict) -> ParsedMatch | None:
     match_id = str(meta.get("matchId") or "")
     queue = info.get("queueId")
     parts = info.get("participants") or []
-    if not match_id or queue not in ARAM_QUEUES or len(parts) != 10:
+    if not match_id or queue not in WANTED_QUEUES or len(parts) != 10:
         return None
     out = []
     for p in parts:

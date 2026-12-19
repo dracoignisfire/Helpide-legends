@@ -22,7 +22,19 @@ log = logging.getLogger(__name__)
 
 DDRAGON = "https://ddragon.leagueoflegends.com"
 MERAKI_CHAMPIONS = "https://cdn.merakianalytics.com/riot/lol/resources/latest/en-US/champions.json"
+# Los dos mapas que la app entiende, con la clave con la que se nombran dentro del motor.
+# Un item puede venderse en los dos (la mayoria) o en uno solo: el Angel Guardian no esta en
+# ARAM, y las botas de nivel 3 y las mascotas de jungla solo estan en la Grieta.
 HOWLING_ABYSS = "12"
+SUMMONERS_RIFT = "11"
+MAP_KEYS = {HOWLING_ABYSS: "aram", SUMMONERS_RIFT: "rift"}
+MAP_LABELS = {"aram": "ARAM", "rift": "Grieta del Invocador"}
+
+
+def maps_of(item: dict) -> frozenset[str]:
+    """En que mapas de los que entendemos se vende este item."""
+    mapas = item.get("maps") or {}
+    return frozenset(key for sid, key in MAP_KEYS.items() if mapas.get(sid))
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LIVE_PREFIX = "game_character_displayname_"
 # Data Dragon publica copias de items para otros modos con id de 6 cifras (Arena 12xxxx/22xxxx,
@@ -122,6 +134,10 @@ class Item:
     # "permanente". Con esto el motor sabe que comprarlo pronto rinde mas que comprarlo tarde.
     ramp: dict[str, float] = field(default_factory=dict)
     ramp_minutes: float = 10.0
+    # En que mapas se vende. El catalogo es uno solo para los dos (asi el historico y el analisis
+    # pueden nombrar cualquier item que el jugador haya llevado), y quien filtra es el motor
+    # cuando decide que se puede comprar AHORA.
+    maps: frozenset[str] = frozenset({"aram", "rift"})
 
 
 @dataclass(frozen=True)
@@ -143,6 +159,7 @@ class ItemRef:
     is_final: bool = False
     is_consumable: bool = False
     effects: frozenset[str] = frozenset()
+    maps: frozenset[str] = frozenset({"aram", "rift"})
 
 
 @dataclass
@@ -268,10 +285,15 @@ def detect_effects(description: str) -> set[str]:
 
 
 def _has_store_upgrade(item: dict, data: dict) -> bool:
+    """Si se puede comprar algo que lo mejora, en cualquiera de los dos mapas.
+
+    Mirar un solo mapa haria que un item saliera "final" en ARAM y componente en la Grieta, y
+    entonces la misma compra se pintaria distinto segun la partida.
+    """
     for target in item.get("into") or []:
         t = data.get(str(target))
         if (t and (t.get("gold") or {}).get("purchasable") and t.get("inStore") is not False
-                and (t.get("maps") or {}).get(HOWLING_ABYSS)):
+                and maps_of(t)):
             return True
     return False
 
@@ -282,7 +304,7 @@ def build_items(version: str, en: dict, loc: dict | None, overrides: dict) -> di
     out: dict[int, Item] = {}
     seen: set[str] = set()
     for sid, it in sorted(data_en.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 10**9):
-        if not sid.isdigit() or not (it.get("maps") or {}).get(HOWLING_ABYSS):
+        if not sid.isdigit() or not (mapas := maps_of(it)):
             continue
         if int(sid) >= MODE_VARIANT_ID:
             continue  # copia de otro modo (ver MODE_VARIANT_ID)
@@ -316,6 +338,7 @@ def build_items(version: str, en: dict, loc: dict | None, overrides: dict) -> di
             image=f"{DDRAGON}/cdn/{version}/img/item/{sid}.png",
             components=tuple(int(c) for c in (it.get("from") or []) if str(c).isdigit()),
             ramp=ramp, ramp_minutes=float((ov.get("ramp") or {}).get("minutes") or 10.0),
+            maps=mapas,
         )
     return out
 
@@ -333,7 +356,7 @@ def build_refs(version: str, en: dict, loc: dict | None, overrides: dict) -> dic
     data_loc = (loc or {}).get("data") or {}
     out: dict[int, ItemRef] = {}
     for sid, it in data_en.items():
-        if not sid.isdigit() or not (it.get("maps") or {}).get(HOWLING_ABYSS):
+        if not sid.isdigit() or not (mapas := maps_of(it)):
             continue
         gold = it.get("gold") or {}
         if not gold.get("purchasable"):
@@ -351,7 +374,7 @@ def build_refs(version: str, en: dict, loc: dict | None, overrides: dict) -> dic
             image=f"{DDRAGON}/cdn/{version}/img/item/{sid}.png",
             components=tuple(int(c) for c in (it.get("from") or []) if str(c).isdigit()),
             is_final=not consumable and not _has_store_upgrade(it, data_en),
-            is_consumable=consumable, effects=frozenset(effects),
+            is_consumable=consumable, effects=frozenset(effects), maps=mapas,
         )
     return out
 

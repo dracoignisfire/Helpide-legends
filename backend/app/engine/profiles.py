@@ -119,10 +119,20 @@ class Threat:
     crit: float
 
 
-def threat_of(c: Champion, static: StaticData, items: list[Item]) -> Threat:
+def aram_mods(c: Champion, map_key: str) -> dict[str, float]:
+    """Los multiplicadores que Riot le aplica al campeon EN ARAM.
+
+    En la Grieta no existen: aplicarlos ahi falsea el perfil del equipo (a un campeon con -10 %
+    de dano en ARAM le estariamos quitando dano en una partida donde lo tiene entero).
+    """
+    return c.aram if map_key == "aram" else {}
+
+
+def threat_of(c: Champion, static: StaticData, items: list[Item], map_key: str = "aram") -> Threat:
     arche = archetype_of(c, static)
     legend = [i for i in items if not i.is_boots]
-    dmg = float(c.ratings.get("damage") or _DEFAULT_DAMAGE.get(arche, 2.5)) / 3 * c.aram.get("dmg_dealt", 1.0)
+    mods = aram_mods(c, map_key)
+    dmg = float(c.ratings.get("damage") or _DEFAULT_DAMAGE.get(arche, 2.5)) / 3 * mods.get("dmg_dealt", 1.0)
     phys = physical_share(c, static)
     ad_gold = sum(stat_gold(i.stats, {"ad", "lethality", "crit", "as", "armor_pen"}) for i in legend)
     ap_gold = sum(stat_gold(i.stats, {"ap", "magic_pen", "magic_pen_pct"}) for i in legend)
@@ -132,15 +142,15 @@ def threat_of(c: Champion, static: StaticData, items: list[Item]) -> Threat:
     healing = 1.0 if in_list(static, "heavy_healing", c.key) else (
         0.35 if arche in ("ad_bruiser", "ap_bruiser", "enchanter") else 0.0)
     healing += 0.25 * sum(1 for i in legend if i.stats.get("lifesteal") or i.stats.get("omnivamp"))
-    healing *= c.aram.get("healing", 1.0)
+    healing *= mods.get("healing", 1.0)
     shields = 1.0 if in_list(static, "heavy_shields", c.key) else (0.4 if arche == "enchanter" else 0.0)
-    shields *= c.aram.get("shielding", 1.0)
+    shields *= mods.get("shielding", 1.0)
     cc = float(c.ratings.get("control") or (2.2 if arche in ("tank", "enchanter") else 1.4)) / 3
     burst = 1.0 if arche in ("ad_assassin", "ap_assassin") or "BURST" in c.roles else 0.25
     poke = 1.0 if in_list(static, "poke", c.key) or "ARTILLERY" in c.roles else 0.0
     tank = 1.0 if arche == "tank" else (0.5 if arche in ("ad_bruiser", "ap_bruiser") else 0.0)
     tank += 0.1 * sum(1 for i in legend if i.stats.get("armor", 0) + i.stats.get("mr", 0) >= 40)
-    tank /= max(c.aram.get("dmg_taken", 1.0), 0.5)
+    tank /= max(mods.get("dmg_taken", 1.0), 0.5)
     autos = 1.0 if arche in ("marksman", "on_hit") or in_list(static, "auto_attackers", c.key) else 0.0
     crit = 1.0 if arche == "marksman" else (0.8 if any(i.stats.get("crit") for i in legend) else 0.0)
     return Threat(physical=dmg * phys, magic=dmg * (1 - phys), healing=min(healing, 1.5),
@@ -212,14 +222,14 @@ def _foe(c: Champion, items: list[Item]) -> Target:
                   name=c.name)
 
 
-def team_profile(players: list[Player], static: StaticData) -> TeamProfile:
+def team_profile(players: list[Player], static: StaticData, map_key: str = "aram") -> TeamProfile:
     rows = []
     for p in players:
         c = static.champions.get(p.key)
         if c is None:
             continue
         items = [static.items[i] for i in p.items if i in static.items]
-        rows.append((c, threat_of(c, static, items), items))
+        rows.append((c, threat_of(c, static, items, map_key), items))
     if not rows:
         return TeamProfile()
     n = len(rows)

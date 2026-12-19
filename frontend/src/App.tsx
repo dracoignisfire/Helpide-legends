@@ -32,7 +32,9 @@ function viewFromHash(): View {
 function Clock({ rec }: { rec: Recommendation }) {
   if (rec.minute === null) return null;
   return (
-    <span className="clock" title={`Una partida de ARAM dura ${rec.gameMinutes} min de mediana, medido de las partidas guardadas`}>
+    <span className="clock" title={rec.gameMinutesMeasured
+      ? `Una partida de ${rec.mapLabel} dura ${rec.gameMinutes} min de mediana, medido sobre las partidas de la base`
+      : `Se asumen ${rec.gameMinutes} min por partida: todavía no hay partidas de ${rec.mapLabel} en la base para medirlo`}>
       ⏱ minuto {Math.round(rec.minute)} · quedan ~{rec.remainingMinutes} min
     </span>
   );
@@ -205,7 +207,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <h1>Helpide Aram</h1>
+        <h1>Helpide Legends</h1>
         <nav className="mainnav">
           {VIEWS.map(([id, icon, label]) => (
             <button key={id} className={`navbtn${view === id ? " on" : ""}`} onClick={() => go(id)}>
@@ -217,7 +219,10 @@ export default function App() {
           <span className={`dot ${connected ? "ok" : "off"}`} />
           {state ? STATUS_LABEL[state.status] : "Conectando…"}
         </span>
-        {state?.isMayhem && <span className="tag gold">Mayhem</span>}
+        {state?.isMayhem
+          ? <span className="tag gold">ARAM: Caos</span>
+          : state && <span className="tag">{state.mapLabel}</span>}
+        {state?.me?.role && <span className="tag">{state.me.role}</span>}
         <span className="spacer" />
         {view === "builds" && rec && (
           <span className="tag" title={rec.statsPool

@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from ..static_data import Champion, Item, ItemRef, StaticData
+from ..static_data import MAP_LABELS, Champion, Item, ItemRef, StaticData
 from . import augments as augments_engine
 from .champselect import rank_bench
 from .match import Match, Player
@@ -13,6 +13,7 @@ from .profiles import (
     ARCHETYPE_LABELS,
     FRONTLINE,
     TeamProfile,
+    aram_mods,
     archetype_of,
     enemy_conditions,
     physical_share,
@@ -27,6 +28,7 @@ from .scoring import (
     Pick,
     assemble_with_boots,
     candidates,
+    fallback_minutes,
     is_damage_mode,
     normalize_mode,
     situational,
@@ -63,12 +65,22 @@ TANKY_ENEMY = 0.6
 MIN_VARIANT = 2
 
 
+# En la Grieta el rol pesa mas que el arquetipo: un Sett soporte no juega como un Sett top, y la
+# build tampoco. Solo los roles donde el rol CAMBIA el objetivo; top y medio los decide el campeon.
+_BY_ROLE: dict[str, tuple[str, str]] = {
+    "soporte": ("tank", "Juegas de soporte: si sobrevives, tu equipo pelea con ventaja."),
+    "tirador": ("dps", "Juegas de tirador: tu daño está en pegar seguido desde atrás."),
+}
+
+
 def suggest_mode(archetype: str, allies: list[Player], static: StaticData,
-                 enemy: TeamProfile | None = None) -> tuple[str, str]:
-    """Qué objetivo tiene sentido para este campeón, este equipo y este rival."""
+                 enemy: TeamProfile | None = None, role: str = "") -> tuple[str, str]:
+    """Qué objetivo tiene sentido para este campeón, este equipo, este rival y tu rol."""
     frontline = [c.name for p in allies
                  if (c := static.champions.get(p.key)) and archetype_of(c, static) in FRONTLINE]
     mode, reason = _BY_ARCHETYPE.get(archetype, ("dps", "Tu campeón rinde haciendo daño."))
+    if role in _BY_ROLE:
+        mode, reason = _BY_ROLE[role]
     if archetype == "tank" and len(frontline) >= 2:
         return "bruiser", f"Ya tienen primera línea ({', '.join(frontline)}): puedes pegar más."
     if archetype in FRONTLINE and not frontline:
@@ -171,15 +183,17 @@ def profile_out(tp: TeamProfile, enemy: bool) -> dict:
     return out
 
 
-def champ_out(static: StaticData, p: Player, is_me: bool = False) -> dict:
+def champ_out(static: StaticData, p: Player, is_me: bool = False, map_key: str = "aram") -> dict:
     items = owned_out(static, p.items)
     c = static.champions.get(p.key)
     if c is None:
         return {"key": p.key, "name": p.key, "image": "", "archetype": "", "archetypeLabel": "",
-                "aram": {}, "items": items, "isMe": is_me}
+                "aram": {}, "items": items, "isMe": is_me, "role": p.role or None}
     arche = archetype_of(c, static)
     return {"key": c.key, "name": c.name, "image": c.image, "archetype": arche,
-            "archetypeLabel": ARCHETYPE_LABELS[arche], "aram": c.aram, "items": items, "isMe": is_me}
+            "archetypeLabel": ARCHETYPE_LABELS[arche],
+            # Los multiplicadores son de ARAM: en la Grieta no existen y pintarlos seria mentir.
+            "aram": aram_mods(c, map_key), "items": items, "isMe": is_me, "role": p.role or None}
 
 
 @dataclass
@@ -208,6 +222,9 @@ class Situation:
     # sabe cuanto le queda y por tanto cuanto va a cargar un item que se potencia.
     minute: float | None = None
     game_minutes: float = GAME_MINUTES
+    map_key: str = "aram"
+    role: str = ""      # solo en la Grieta; "" en ARAM
+    measured: bool = False   # ¿la duración salió de partidas reales o del respaldo?
 
     def context(self, mode: str | None = None) -> Context:
         m = normalize_mode(mode) or self.mode
@@ -219,7 +236,8 @@ class Situation:
                        # Preguntar por otro objetivo no es elegirlo: solo el activo puede estar
                        # confirmado, y solo si el jugador lo confirmo.
                        mode_confirmed=self.confirmed and m == self.mode,
-                       minute=self.minute, game_minutes=self.game_minutes)
+                       minute=self.minute, game_minutes=self.game_minutes,
+                       map_key=self.map_key)
 
     def contrast_mode(self) -> str:
         """El objetivo opuesto al activo, para la tercera build ("si prefieres...").
@@ -238,14 +256,18 @@ class Situation:
 
 def situation(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
               mode: str | None = None, priors: Priors | None = None,
-              minute: float | None = None) -> Situation:
+              minute: float | None = None, map_key: str = "aram") -> Situation:
     champ = static.champions[me.key]
     arche = archetype_of(champ, static)
-    enemy, ally = team_profile(enemies, static), team_profile(allies, static)
-    suggested, reason = suggest_mode(arche, allies, static, enemy)
+    enemy = team_profile(enemies, static, map_key)
+    ally = team_profile(allies, static, map_key)
+    suggested, reason = suggest_mode(arche, allies, static, enemy, me.role)
     data = priors.for_champion(static.version, champ.key, enemy_conditions(enemy)) if priors else None
     data = data or PriorResult(weights=priors_for(static, champ.key))
     owned = [static.items[i] for i in me.items if i in static.items]
+    # Si la base todavia no tiene partidas de este mapa, se usa el respaldo y se DICE que es un
+    # respaldo: el reloj no puede presumir de medido cuando no lo esta.
+    medido = priors.game_minutes(map_key) if priors else None
     return Situation(static=static, champ=champ, archetype=arche,
                      mode=normalize_mode(mode) or suggested,
                      confirmed=normalize_mode(mode) is not None,
@@ -253,8 +275,9 @@ def situation(static: StaticData, me: Player, allies: list[Player], enemies: lis
                      physical=physical_share(champ, static), priors=data,
                      owned_main=[i for i in owned if not i.is_boots],
                      owned_boots=[i for i in owned if i.is_boots],
-                     minute=minute,
-                     game_minutes=(priors and priors.game_minutes()) or GAME_MINUTES)
+                     minute=minute, map_key=map_key, role=me.role,
+                     game_minutes=medido or fallback_minutes(map_key),
+                     measured=medido is not None)
 
 
 def evaluate(s: Situation, item: Item) -> dict:
@@ -304,8 +327,8 @@ def _next_detail(ctx: Context, p: Pick | None, build: list[Pick], boots: Pick | 
 
 def recommend(static: StaticData, me: Player, allies: list[Player], enemies: list[Player],
               mode: str | None = None, priors: Priors | None = None,
-              minute: float | None = None) -> dict:
-    s = situation(static, me, allies, enemies, mode, priors, minute)
+              minute: float | None = None, map_key: str = "aram") -> dict:
+    s = situation(static, me, allies, enemies, mode, priors, minute, map_key)
     active, owned_main, owned_boots = s.mode, s.owned_main, s.owned_boots
     data = s.priors
     ctx = s.context()
@@ -357,6 +380,11 @@ def recommend(static: StaticData, me: Player, allies: list[Player], enemies: lis
         "minute": round(s.minute, 1) if s.minute is not None else None,
         "remainingMinutes": round(ctx.remaining),
         "gameMinutes": round(s.game_minutes, 1),
+        "gameMinutesMeasured": s.measured,
+        # En que mapa se puntuo y con que rol: cambian la tienda y el objetivo sugerido.
+        "mapKey": s.map_key,
+        "mapLabel": MAP_LABELS[s.map_key],
+        "role": s.role or None,
     }
 
 
@@ -383,14 +411,17 @@ def build_state(match: Match, static: StaticData, mode: str | None,
         # El catalogo de objetivos sale del motor, no de la UI: si se agrega uno, aparece solo.
         "modes": [{"id": key, "label": spec.label, "icon": spec.icon, "hint": spec.hint}
                   for key, spec in MODES.items()],
-        "status": match.phase, "patch": static.version, "isAram": match.is_aram, "isMayhem": match.is_mayhem,
+        "status": match.phase, "patch": static.version, "isAram": match.is_aram,
+        "isRift": match.is_rift, "mapKey": match.map_key, "mapLabel": MAP_LABELS[match.map_key],
+        "isMayhem": match.is_mayhem,
         "gameMode": match.game_mode, "queueId": match.queue_id, "mode": mode,
         "modeConfirmed": mode is not None, "me": None, "allies": [], "enemies": [], "bench": [],
         "benchRanking": [], "augments": [], "timeline": timeline_out(static, timeline),
         "recommendation": None, "message": "", "updatedAt": time.time(),
     }
     if match.phase == "waiting":
-        state["message"] = "Esperando una partida de ARAM… Abre League of Legends o usa el modo manual."
+        state["message"] = ("Esperando una partida… Abre League of Legends o usa el modo manual. "
+                            "Entiende ARAM (y Caos) y la Grieta del Invocador.")
         return state
     if match.phase == "loading":
         state["message"] = "Cargando la partida…"
@@ -402,25 +433,32 @@ def build_state(match: Match, static: StaticData, mode: str | None,
     if match.is_mayhem:
         notes.append("ARAM: Mayhem: los aumentos no tienen API oficial. Anótalos en el panel "
                      "para que los rankee; la build de ítems no los tiene en cuenta.")
-    if match.phase in ("champ_select", "in_game") and not match.is_aram:
-        notes.append("Esta partida no parece ARAM: las sugerencias asumen reglas de ARAM.")
+    if match.phase in ("champ_select", "in_game") and not (match.is_aram or match.is_rift):
+        notes.append(f"No reconozco este modo ({match.game_mode or 'desconocido'}): las "
+                     f"sugerencias asumen reglas de {MAP_LABELS[match.map_key]}.")
+    if match.is_rift:
+        notes.append("Grieta del Invocador: el motor mide ítems contra el equipo rival, pero no "
+                     "sabe de runas, hechizos, objetivos ni fase de líneas. Los priors salen de "
+                     "partidas de ARAM hasta que el crawler junte muestra de Grieta.")
     if match.phase == "champ_select":
         notes.append("Los enemigos se conocen al cargar: por ahora es una build base según tu equipo.")
     state["message"] = " ".join(notes)
     # El reloj solo cuenta dentro de la partida: en seleccion de campeon queda None y el motor
     # puntua como si quedara la partida entera, que es justo lo que pasa.
     minuto = match.game_time / 60.0 if match.phase == "in_game" and match.game_time > 0 else None
-    rec = recommend(static, match.me, match.allies, match.enemies, mode, priors, minuto)
+    rec = recommend(static, match.me, match.allies, match.enemies, mode, priors, minuto,
+                    match.map_key)
+    mapa = match.map_key
     state.update(
-        me=champ_out(static, match.me, True),
-        allies=[champ_out(static, p) for p in match.allies],
-        enemies=[champ_out(static, p) for p in match.enemies],
-        bench=[champ_out(static, Player(k)) for k in match.bench],
+        me=champ_out(static, match.me, True, mapa),
+        allies=[champ_out(static, p, map_key=mapa) for p in match.allies],
+        enemies=[champ_out(static, p, map_key=mapa) for p in match.enemies],
+        bench=[champ_out(static, Player(k), map_key=mapa) for k in match.bench],
         recommendation=rec,
     )
     if match.bench:
-        state["benchRanking"] = rank_bench(static, match.me, match.allies, match.bench)
+        state["benchRanking"] = rank_bench(static, match.me, match.allies, match.bench, mapa)
     if match.is_mayhem and augments:
         state["augments"] = augments_engine.rank(augments, static, rec["archetype"], rec["mode"],
-                                                 team_profile(match.enemies, static))
+                                                 team_profile(match.enemies, static, mapa))
     return state

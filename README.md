@@ -1,4 +1,4 @@
-# Helpide Aram
+# Helpide Legends
 
 Dos cosas, en dos vistas:
 
@@ -6,6 +6,17 @@ Dos cosas, en dos vistas:
   cinco objetivos elijas (Tanquear, Luchar, DPS, Reventar, Antitanque).
 - **Análisis de partidas**: una vez terminada, por qué se ganó o se perdió, cruzando el marcador
   final del cliente con lo que compró cada uno y con el mismo motor que recomienda la build.
+
+Funciona en **ARAM** (incluido Caos/Mayhem) y en la **Grieta del Invocador**, normales y
+clasificatorias. Detecta el mapa solo y cambia lo que tiene que cambiar: la tienda (la Grieta
+tiene el Ángel Guardián y las botas de nivel 3; ARAM no), los ajustes que Riot aplica solo en
+ARAM, y cuánto dura una partida.
+
+**Qué esperar en Grieta, con honestidad**: el motor mide ítems contra el equipo rival, y eso
+funciona igual en los dos mapas. Lo que no sabe son las runas, los hechizos de invocador, los
+objetivos y la fase de líneas; y los priors (lo que la gente compra de verdad) salen de partidas
+de ARAM hasta que el crawler junte muestra de Grieta. Toma en cuenta tu rol para sugerirte el
+objetivo, pero todavía no para condicionar los ítems.
 
 ## Arranque
 1. Instala Docker Desktop.

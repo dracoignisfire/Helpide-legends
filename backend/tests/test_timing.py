@@ -117,8 +117,8 @@ class _PriorsCortos:
     def for_champion(self, _version, _champion, _enemy_conditions):
         return None
 
-    def game_minutes(self):
-        return 12.0
+    def game_minutes(self, map_key="aram"):
+        return 12.0 if map_key == "aram" else 30.0
 
 
 def test_la_situacion_toma_la_duracion_de_los_priors(static):

@@ -1,9 +1,9 @@
-name: helpide-aram
+name: helpide-legends
 
 services:
   backend:
     build: ./backend
-    image: helpide-aram-backend
+    image: helpide-legends-backend
     environment:
       LIVE_SOURCE: ${LIVE_SOURCE:-direct}
       LIVE_HOST: ${LIVE_HOST:-host.docker.internal}
@@ -42,7 +42,7 @@ services:
     # Misma imagen que el backend: si fueran dos tags distintos, `docker compose build backend`
     # dejaria el crawler corriendo codigo viejo.
     build: ./backend
-    image: helpide-aram-backend
+    image: helpide-legends-backend
     profiles: ["stats"]
     command: ["python", "-m", "app.stats.crawler", "--loop"]
     environment:

@@ -27,7 +27,7 @@ function GameRow({ g, active, onPick }: { g: GameSummary; active: boolean; onPic
           <strong>{g.myChampion ?? "?"}</strong>
           <span className="muted small">
             {fecha(g.startedAt)}
-            {g.gameMode === "KIWI" ? " · Caos" : ""}
+            {g.gameMode === "KIWI" ? " · Caos" : g.gameMode === "CLASSIC" ? " · Grieta" : ""}
           </span>
         </span>
         {!g.analyzed && <span className="tag warn-tag" title="Sin marcador final guardado">sin análisis</span>}
@@ -136,7 +136,9 @@ function AnalysisBody({ a, saved }: { a: Analysis; saved: SavedGame | null }) {
               {a.win === null ? "—" : a.win ? "Victoria" : "Derrota"}
             </span>
             <span className="tag">{a.duration}</span>
-            {a.gameMode === "KIWI" && <span className="tag gold">Mayhem</span>}
+            {a.gameMode === "KIWI"
+              ? <span className="tag gold">ARAM: Caos</span>
+              : <span className="tag">{a.mapLabel}</span>}
             {a.modeLabel && <span className="tag">Objetivo: {a.modeLabel}</span>}
           </div>
           <p className="headline">{a.headline}</p>

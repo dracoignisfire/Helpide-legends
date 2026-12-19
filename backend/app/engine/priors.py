@@ -30,11 +30,11 @@ class Priors(Protocol):
         """None = sin datos suficientes: el motor se queda con sus reglas."""
         ...
 
-    def game_minutes(self) -> float | None:
-        """Cuanto dura una partida de ARAM, en minutos (mediana). None = sin datos.
+    def game_minutes(self, map_key: str = "aram") -> float | None:
+        """Cuanto dura una partida de ese mapa, en minutos (mediana). None = sin datos.
 
         Lo necesita el motor para saber cuanto le queda a la partida, y con eso cuanto va a poder
-        cargar un item que se potencia. Es un numero que cambia con los parches, asi que se mide
-        y no se escribe a mano.
+        cargar un item que se potencia. Es un numero que cambia con los parches y que no se
+        parece entre mapas, asi que se mide por mapa y no se escribe a mano.
         """
         ...

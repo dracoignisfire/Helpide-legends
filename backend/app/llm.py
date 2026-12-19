@@ -17,7 +17,7 @@ def build_prompt(state: dict) -> str:
     profile = "; ".join((rec.get("enemyProfile") or {}).get("highlights", []))
     goal = str(rec.get("modeLabel") or "hacer daño").lower()
     return (
-        "Eres un coach de League of Legends experto en ARAM. Responde en español, máximo 6 viñetas cortas.\n"
+        "Eres un coach de League of Legends. Responde en español, máximo 6 viñetas cortas.\n"
         f"Juego {me} ({rec.get('archetypeLabel', '')}) y quiero {goal}.\n"
         f"Aliados: {allies}. Enemigos: {enemies}. Perfil enemigo: {profile}.\n"
         "Un motor de reglas calculó esta build. NO cambies ni inventes ítems: explica por qué encaja "

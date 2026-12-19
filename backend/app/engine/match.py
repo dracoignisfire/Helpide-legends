@@ -12,6 +12,23 @@ if TYPE_CHECKING:
 ARAM_MODES = {"ARAM", "KIWI"}  # KIWI = ARAM: Mayhem
 ARAM_QUEUES = {450, 2400}
 MAYHEM_MODES, MAYHEM_QUEUES = {"KIWI"}, {2400}
+# Grieta del Invocador: normales (ciega 430, draft 400, swiftplay/quickplay 480/490),
+# clasificatorias (solo 420, flexible 440), Clash (700) y herramienta de practica (3140).
+RIFT_MODES = {"CLASSIC", "PRACTICETOOL", "TUTORIAL"}
+RIFT_QUEUES = {400, 410, 420, 430, 440, 480, 490, 700, 3140}
+# Como se llama el rol en cada sitio. El Live Client y Match-V5 usan MIDDLE/BOTTOM/UTILITY; la
+# seleccion de campeon de la LCU usa middle/bottom/utility en minuscula. Se normaliza aqui porque
+# es el unico sitio por el que entran los datos.
+ROLES = {"TOP": "top", "JUNGLE": "jungla", "MIDDLE": "medio", "BOTTOM": "tirador",
+         "UTILITY": "soporte", "SUPPORT": "soporte", "MID": "medio", "ADC": "tirador",
+         "BOT": "tirador", "AFLOAT": ""}
+
+
+def role_of(value: Any) -> str:
+    """El rol normalizado, o "" si el cliente no lo dice (en ARAM nunca lo dice)."""
+    if not value:
+        return ""
+    return ROLES.get(str(value).strip().upper(), "")
 
 
 @dataclass(frozen=True)
@@ -21,6 +38,8 @@ class Player:
     # riotId del Live Client. En ARAM el mismo campeon puede estar en los dos equipos, asi que
     # el historico se indexa por esto y nunca por `key`.
     pid: str = ""
+    # Rol asignado: solo existe en la Grieta ("top", "jungla", "medio", "tirador", "soporte").
+    role: str = ""
 
 
 @dataclass
@@ -41,6 +60,25 @@ class Match:
         return self.game_mode in ARAM_MODES or self.queue_id in ARAM_QUEUES or self.map_id == 12
 
     @property
+    def is_rift(self) -> bool:
+        return (self.game_mode in RIFT_MODES or self.queue_id in RIFT_QUEUES
+                or self.map_id == 11)
+
+    @property
+    def map_key(self) -> str:
+        """En que mapa se juega: decide la tienda y si valen los multiplicadores de ARAM.
+
+        El mapa manda sobre el modo y la cola porque es el dato que no miente: una cola nueva o
+        un modo raro pueden no estar en las listas, pero `mapNumber` lo da el propio juego. Sin
+        ninguno de los tres se asume ARAM, que es para lo que nacio la app.
+        """
+        if self.map_id == 11:
+            return "rift"
+        if self.map_id == 12:
+            return "aram"
+        return "rift" if self.is_rift and not self.is_aram else "aram"
+
+    @property
     def is_mayhem(self) -> bool:
         return self.game_mode in MAYHEM_MODES or self.queue_id in MAYHEM_QUEUES
 
@@ -53,7 +91,9 @@ def _player(p: dict, static: StaticData) -> Player:
     key = static.champion_key(p.get("rawChampionName")) or static.champion_key(p.get("championName"))
     items = tuple(int(i["itemID"]) for i in (p.get("items") or []) if isinstance(i, dict) and i.get("itemID"))
     pid = str(p.get("riotId") or p.get("summonerName") or "")
-    return Player(key or str(p.get("championName") or "?"), items, pid)
+    # El Live Client publica `position` en la Grieta y una cadena vacia en ARAM.
+    return Player(key or str(p.get("championName") or "?"), items, pid,
+                  role_of(p.get("position") or p.get("teamPosition")))
 
 
 def _from_live(raw: RawSnapshot, live: dict, players: list, static: StaticData) -> Match:
@@ -68,7 +108,8 @@ def _from_live(raw: RawSnapshot, live: dict, players: list, static: StaticData) 
     game = live.get("gameData") or {}
     return Match(
         phase="in_game", game_mode=game.get("gameMode") or raw.lcu_game_mode, queue_id=raw.lcu_queue_id,
-        map_id=game.get("mapNumber"), game_id=str(raw.lcu_game_id) if raw.lcu_game_id else None,
+        map_id=game.get("mapNumber") or raw.lcu_map_id,
+        game_id=str(raw.lcu_game_id) if raw.lcu_game_id else None,
         me=_player(me_raw, static) if me_raw else None,
         allies=[_player(p, static) for p in players if p.get("team") == my_team and p is not me_raw],
         enemies=[_player(p, static) for p in players if p.get("team") != my_team],
@@ -88,11 +129,15 @@ def _from_champ_select(raw: RawSnapshot, cs: dict, static: StaticData) -> Match:
             return None
 
     me_key = key((me_raw or {}).get("championId"))
-    allies = [Player(k) for m in team if m is not me_raw and (k := key(m.get("championId")))]
+    allies = [Player(k, role=role_of(m.get("assignedPosition")))
+              for m in team if m is not me_raw and (k := key(m.get("championId")))]
     bench_raw = cs.get("benchChampions") or [{"championId": c} for c in (cs.get("benchChampionIds") or [])]
     bench = [k for b in bench_raw if isinstance(b, dict) and (k := key(b.get("championId")))]
     return Match(phase="champ_select", game_mode=raw.lcu_game_mode, queue_id=raw.lcu_queue_id,
-                 me=Player(me_key) if me_key else None, allies=allies, bench=bench)
+                 map_id=raw.lcu_map_id,
+                 me=Player(me_key, role=role_of((me_raw or {}).get("assignedPosition")))
+                 if me_key else None,
+                 allies=allies, bench=bench)
 
 
 def match_from_raw(raw: RawSnapshot, static: StaticData) -> Match:
@@ -105,7 +150,9 @@ def match_from_raw(raw: RawSnapshot, static: StaticData) -> Match:
         # Match() de abajo la UI diria "esperando partida", que es indistinguible de no jugar.
         if isinstance(raw.champ_select, dict):
             return _from_champ_select(raw, raw.champ_select, static)
-        return Match(phase="champ_select", game_mode=raw.lcu_game_mode, queue_id=raw.lcu_queue_id)
+        return Match(phase="champ_select", game_mode=raw.lcu_game_mode,
+                     queue_id=raw.lcu_queue_id, map_id=raw.lcu_map_id)
     if raw.lcu_phase in ("GameStart", "InProgress"):
-        return Match(phase="loading", game_mode=raw.lcu_game_mode, queue_id=raw.lcu_queue_id)
+        return Match(phase="loading", game_mode=raw.lcu_game_mode, queue_id=raw.lcu_queue_id,
+                     map_id=raw.lcu_map_id)
     return Match()

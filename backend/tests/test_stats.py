@@ -35,11 +35,16 @@ def test_patch_key():
     assert patch_key("") == "0.0"
 
 
-def test_parse_match_descarta_lo_que_no_es_aram():
+def test_parse_match_se_queda_con_aram_y_grieta():
+    """Las dos colas que la app entiende. Lo demas (Arena, URF, modos raros) se descarta: sus
+    builds no se parecen a nada y ensuciarian los priors."""
     raw = _raw_match("LA1_1", ["Jinx"] * 5, ["Soraka"] * 5, [1, 2], [3])
-    assert parse_match(raw) is not None
-    raw["info"]["queueId"] = 420  # ranked solo
-    assert parse_match(raw) is None
+    for cola in (450, 2400, 420, 400, 440, 430):   # ARAM, Mayhem, clasificatorias y normales
+        raw["info"]["queueId"] = cola
+        assert parse_match(raw) is not None, cola
+    for cola in (1700, 1900, 0):                   # Arena, URF, personalizada
+        raw["info"]["queueId"] = cola
+        assert parse_match(raw) is None, cola
     raw["info"]["queueId"] = 450
     raw["info"]["participants"] = raw["info"]["participants"][:9]
     assert parse_match(raw) is None

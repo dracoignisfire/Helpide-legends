@@ -39,6 +39,11 @@ def test_build_items_filters():
         "2052": _it("Poro-Snax", 0, ["Consumable"]),
     }}
     items = build_items("1.0", en, None, {})
-    assert set(items) == {3006, 3033, 3003}
+    # El catalogo es uno solo para los dos mapas: el de la Grieta entra, marcado con donde se
+    # vende. Quien decide que hay en la tienda de ESTA partida es el motor, no el catalogo: asi
+    # el historico y el analisis pueden nombrar cualquier item que el jugador haya llevado.
+    assert set(items) == {3006, 3033, 3003, 3999}
+    assert items[3999].maps == frozenset({"rift"})       # solo Grieta
+    assert items[3033].maps == frozenset({"aram"})        # el `_it` de arriba solo marca el 12
     assert items[3006].is_boots and items[3006].stats == {"as": 25.0}
     assert "grievous" in items[3033].effects

@@ -76,7 +76,7 @@ def _offense(tags: tuple[str, ...], archetype: str) -> list[tuple[float, str]]:
 def _defense(tags: tuple[str, ...], e: TeamProfile) -> list[tuple[float, str]]:
     out = []
     if "hp" in tags:
-        out.append((0.7, "Vida: aguantas más en las peleas largas de ARAM."))
+        out.append((0.7, "Vida: aguantas más en las peleas largas."))
     if "armor" in tags and e.size:
         out.append((1.2 * e.ad_share, f"Armadura: {round(e.ad_share * 100)}% del daño enemigo es físico."))
     elif "armor" in tags:
@@ -101,7 +101,7 @@ def _counters(tags: tuple[str, ...], e: TeamProfile) -> list[tuple[float, str]]:
     if "anti_tank" in tags:
         out.append((0.4 + 1.4 * e.tank, "Daño por % de vida contra su primera línea."))
     if "poke" in tags:
-        out.append((0.6, "Poke: en ARAM el daño a distancia es gratis."))
+        out.append((0.6, "Poke: el daño a distancia es gratis."))
     if "burst" in tags:
         out.append((0.5, "Daño explosivo para matar antes de que reaccionen."))
     if "cc" in tags:

@@ -23,6 +23,7 @@ from .scoring import (
     BuildState,
     Context,
     Pick,
+    boots_in_shop,
     fit_share,
     is_damage_mode,
     is_defensive,
@@ -133,7 +134,7 @@ def pool_for(ctx: Context, item: Item, pool: list[Item]) -> list[Item]:
     de oro y siempre saldria ultima.
     """
     if item.is_boots:
-        return [it for it in ctx.static.items.values() if it.is_boots]
+        return boots_in_shop(ctx)
     return pool
 
 

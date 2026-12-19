@@ -18,8 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..postgame import Line, PostGame, Totals, totals
-from ..static_data import Item, StaticData
-from .match import Player
+from ..static_data import MAP_LABELS, Item, StaticData
+from .match import ARAM_QUEUES, RIFT_QUEUES, Player
 from .priors import Priors
 from .profiles import ARCHETYPE_LABELS, FRONTLINE, archetype_of
 from .recommender import profile_out, situation
@@ -37,6 +37,16 @@ SOME_RESISTS = 40.0
 # cuente como error de compra.
 MIX_OFF = 0.35
 MIX_OK = 0.2
+
+
+def map_of(queue: int | None, game_mode: str | None) -> str:
+    """En que mapa se jugo. Decide la tienda con la que se juzgan los items y si valen los
+    multiplicadores de ARAM."""
+    if queue in RIFT_QUEUES or game_mode in ("CLASSIC", "PRACTICETOOL"):
+        return "rift"
+    if queue in ARAM_QUEUES or game_mode in ("ARAM", "KIWI"):
+        return "aram"
+    return "aram"
 
 
 def _clamp(x: float) -> float:
@@ -89,7 +99,7 @@ def _kills(mi: Totals, su: Totals) -> Factor | None:
     return Factor("kills", "Cambios", phrase="los cambios",
                   impact=_clamp(2.0 * diff / total), scope="equipo",
                   detail=f"Tu equipo hizo {mi.kills} bajas y encajó {su.kills}. "
-                         f"En ARAM cada muerte es tiempo de respawn sin poder volver a la línea.")
+                         f"Cada muerte es tiempo de respawn sin poder volver a la pelea.")
 
 
 def _gold(mi: Totals, su: Totals) -> Factor | None:
@@ -222,7 +232,7 @@ def _your_gold_use(static: StaticData, mine: Line, todos: list[Line]) -> Factor 
     - comparando contra los diez, un tanque siempre "rendía un 46 % menos" por hacer su trabajo;
     - midiéndole al tanque el daño bloqueado en vez del daño, pasaba a "un 278 % más" porque se
       comparaba contra luchadores, que no compran resistencias.
-    Un tanque no tiene con quién compararse en un ARAM de diez, y entonces lo honesto es no
+    Un tanque no tiene con quién compararse en una partida de diez, y entonces lo honesto es no
     decir nada: lo suyo ya lo cuentan "Primera línea" y "Tus muertes", que sí son comparaciones
     justas. Por eso se exige el mismo arquetipo y al menos dos iguales.
     """
@@ -297,7 +307,7 @@ def _primero(huecos: list[str], n: int = 2) -> str:
 def _gaps(nuestros: list[str], suyos: list[str]) -> Factor | None:
     """Lo que cada equipo NUNCA cubrio contra el otro, con el mismo criterio que la build en vivo.
 
-    Lo que pesa no es cuantos huecos hay sino la DIFERENCIA: en ARAM los dos equipos dejan
+    Lo que pesa no es cuantos huecos hay sino la DIFERENCIA: los dos equipos dejan
     huecos casi siempre, y lo que dice algo es quien dejo menos.
     """
     if not nuestros and not suyos:
@@ -461,6 +471,8 @@ def analyze(static: StaticData, game: dict, pg: PostGame, priors: Priors | None 
 
     `game` es lo que guarda `History.game()` (participantes y compras); `pg`, el marcador final.
     """
+    mapa = map_of(pg.queue if pg.queue is not None else game.get("queue"),
+                  pg.game_mode or game.get("gameMode"))
     mine = pg.mine(game.get("myChampion"), game.get("myPid"))
     if mine is None:
         return unsupported("El marcador final no trae tu fila: no puedo saber cuál de los diez "
@@ -497,7 +509,8 @@ def analyze(static: StaticData, game: dict, pg: PostGame, priors: Priors | None 
         yo = Player(mine.champion, tuple(mine.items))
         aliados = jugadores([ln for ln in equipo if ln is not mine])
         enemigos = jugadores(rival)
-        s = situation(static, yo, aliados, enemigos, normalize_mode(game.get("modeChosen")), priors)
+        s = situation(static, yo, aliados, enemigos, normalize_mode(game.get("modeChosen")),
+                      priors, map_key=mapa)
         ctx = s.context()
         pool = candidates(ctx)
         revision = review_purchases(ctx, s.owned_main + s.owned_boots, pool)
@@ -511,7 +524,7 @@ def analyze(static: StaticData, game: dict, pg: PostGame, priors: Priors | None 
         if punta is not None and punta.champion in static.champions:
             os_ = situation(static, Player(punta.champion, tuple(punta.items)),
                             jugadores([ln for ln in rival if ln is not punta]),
-                            jugadores(equipo), None, priors)
+                            jugadores(equipo), None, priors, map_key=mapa)
             sus_items = [static.items[i] for ln in rival for i in ln.items if i in static.items]
             sus_huecos = build_gaps(os_.context(), sus_items)
         factores += [f for f in (_resists(static, mine, su, bool(fuera)),
@@ -531,6 +544,8 @@ def analyze(static: StaticData, game: dict, pg: PostGame, priors: Priors | None 
         "durationSec": pg.duration,
         "duration": _mmss(pg.duration),
         "gameMode": pg.game_mode or game.get("gameMode"),
+        "mapKey": mapa,
+        "mapLabel": MAP_LABELS[mapa],
         "queue": pg.queue if pg.queue is not None else game.get("queue"),
         "startedAt": game.get("startedAt"),
         "modeChosen": modo,

@@ -36,7 +36,8 @@ def items() -> dict[str, dict]:
     raw = json.loads(FIXTURE.read_text("utf-8"))
     overrides = {k: v for k, v in json.loads(OVERRIDES.read_text("utf-8")).items() if not k.startswith("_")}
     built = build_items("16.23.1", raw, None, overrides)
-    return {i.name_en: {"stats": i.stats, "effects": i.effects, "boots": i.is_boots, "gold": i.gold}
+    return {i.name_en: {"stats": i.stats, "effects": i.effects, "boots": i.is_boots,
+                        "gold": i.gold, "maps": sorted(i.maps)}
             for i in built.values()}
 
 
@@ -75,4 +76,7 @@ def test_filtros_de_componentes_y_botas(items):
     assert items["Berserker's Greaves"]["boots"] is True  # las botas no son "componente"
     for name in ("Boots", "Pickaxe", "Poro-Snax"):
         assert name not in items
-    assert "Guardian Angel" not in items  # 16.23.1: maps["12"] = false
+    # El Angel Guardian no se vende en ARAM (maps["12"] = false) pero si en la Grieta: esta en el
+    # catalogo marcado solo para "rift", y es el motor quien lo deja fuera en una partida de ARAM.
+    ga = items.get("Guardian Angel")
+    assert ga is not None and ga["maps"] == ["rift"]
