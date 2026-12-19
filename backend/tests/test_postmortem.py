@@ -228,6 +228,22 @@ def test_un_item_que_el_motor_no_ficha_se_nombra_y_calla_lo_que_no_puede_saber(s
     assert "Ultrahidra" in [i["name"] for i in yo["items"]]
 
 
+def test_una_pieza_suelta_al_terminar_no_es_un_punto_ciego(static):
+    """Un componente sin combinar (una Daga, un Pico) no apaga nada: el motor lo ignora igual que
+    en la vista en vivo. Antes entraba como "ítem que el motor no ficha" y, de paso, silenciaba
+    el factor de resistencias en casi toda build real."""
+    crudo = _lcu_game()
+    crudo["participants"][0]["stats"]["item5"] = 1037      # Pico: componente, no final
+    pg = parse_game(trim_game(crudo) or {}, static)
+    assert pg is not None
+    out = analyze(static, _saved_game(), pg)
+    assert out["build"]["unknown"] == []
+    assert any(f["key"] == "resists" for f in out["factors"])
+    # Y la pieza igual se ve en el marcador, marcada como componente
+    yo = next(p for p in out["players"] if p["isMe"])
+    assert ("Pico", True) in [(i["name"], i["isComponent"]) for i in yo["items"]]
+
+
 def test_la_concordancia_del_veredicto_de_build():
     """"1 no es", no "1 no son": la frase la lee una persona."""
     from app.engine.postmortem import _build_quality

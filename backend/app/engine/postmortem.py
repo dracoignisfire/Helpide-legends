@@ -431,12 +431,16 @@ def analyze(static: StaticData, game: dict, pg: PostGame, priors: Priors | None 
     mis_huecos: list[str] = []
     sus_huecos: list[str] = []
     enemy_profile: dict | None = None
-    # Lo que el jugador llevaba y el motor no tiene en su pool: los items de modo de 6 cifras
-    # (Ultrahidra, Sombrero de Wooglet...), que en Mayhem SI salen en la tienda. Se nombran en vez
-    # de desaparecer, y apagan los factores que dependerian de unas stats que no tenemos.
+    # Items TERMINADOS que el motor no tiene en su pool: los de modo de 6 cifras (Ultrahidra,
+    # Sombrero de Wooglet...), que en Mayhem SI salen en la tienda. Se nombran en vez de
+    # desaparecer, y apagan los factores que dependerian de unas stats que no tenemos.
+    # `is_final` es lo que hace la diferencia: una pieza suelta al terminar (una Daga, un Pico) no
+    # es un punto ciego, es una compra a medias, y el motor la ignora igual que en la vista en
+    # vivo. Sin ese filtro casi ninguna build pasaba limpia y el factor de resistencias se
+    # callaba siempre.
     fuera = [ref.name for i in mine.items
-             if (ref := static.refs.get(i)) is not None and not ref.is_consumable
-             and i not in static.items]
+             if (ref := static.refs.get(i)) is not None and ref.is_final
+             and not ref.is_consumable and i not in static.items]
     if mine.champion in static.champions:
         def jugadores(lineas: list[Line]) -> list[Player]:
             return [Player(ln.champion, tuple(ln.items)) for ln in lineas
