@@ -74,6 +74,9 @@ volumes:
   # El nombre del volumen va fijo y NO sigue al del proyecto: si siguiera, renombrar la app
   # (aram-counter -> helpide-aram) crearia un volumen vacio y se perderian /cache/stats.sqlite
   # (los priors, miles de partidas) y /cache/games.sqlite (el historico propio, irrecuperable).
+  # Compose avisa en cada `up` que el volumen "was created for project aram-counter": es
+  # esperado y lo usa igual (verificado: los dos .sqlite siguen ahi). NO ponerle `external: true`
+  # para callar el aviso, porque entonces una instalacion nueva falla en vez de crear el volumen.
   cache:
     name: aram-counter_cache
   ollama:
