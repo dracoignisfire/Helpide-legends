@@ -150,7 +150,67 @@ export interface GameSummary {
   id: string; queue: number | null; gameMode: string | null; myChampion: string | null;
   modeChosen: Mode | null; fromStart: boolean; startedAt: number;
   win: boolean | null; purchases: number;
+  /** false = no tiene marcador final guardado, así que no se puede analizar. La UI la etiqueta. */
+  analyzed: boolean;
 }
+
+/** Una cosa medible que jugó a favor o en contra, con el número que la sostiene. */
+export interface Factor {
+  key: string; title: string; detail: string;
+  /** -1..1; positivo = a favor del resultado de tu equipo. */
+  impact: number;
+  scope: "equipo" | "tu" | "build";
+  side: "pro" | "contra" | "neutro";
+}
+
+/** Los totales de un equipo al terminar la partida. */
+export interface TeamTotals {
+  kills: number; deaths: number; assists: number; gold: number; damage: number; taken: number;
+  mitigated: number; heal: number; healAllies: number; shielded: number; cc: number;
+  /** Qué parte del daño a campeones de ese equipo fue físico. Es el dato real, no el estimado. */
+  physicalShare: number;
+  size: number;
+}
+
+/** Una fila de la tabla final: un jugador con su marcador y sus ítems. */
+export interface PlayerLine {
+  champion: string; championName: string; image: string; archetypeLabel: string;
+  side: "ally" | "enemy"; isMe: boolean; name: string; win: boolean;
+  kills: number; deaths: number; assists: number; level: number; gold: number;
+  damage: number; taken: number; mitigated: number; heal: number; healAllies: number;
+  shielded: number; cc: number; minions: number;
+  /** Su parte del daño a campeones de su propio equipo. */
+  damageShare: number;
+  items: ItemBrief[];
+}
+
+/** Una partida que NO se puede analizar: la UI la etiqueta en vez de inventarse el resumen. */
+export interface NoAnalysis {
+  supported: false; reason: string;
+  gameId: string; startedAt: number | null; myChampion: string | null; win: boolean | null;
+}
+
+/** Por qué se ganó o se perdió, como lo devuelve /api/games/{id}/analysis. */
+export interface Analysis {
+  supported: true;
+  gameId: string; win: boolean | null; durationSec: number; duration: string;
+  gameMode: string | null; queue: number | null; startedAt: number | null;
+  modeChosen: Mode | null; modeLabel: string | null; fromStart: boolean;
+  /** La frase principal: el factor que más pesó, con su número. */
+  headline: string;
+  summary: string[];
+  /** Lo que la app NO puede ver. Va siempre: el resumen es correlación, no causa. */
+  caveat: string;
+  factors: Factor[];
+  teams: { mine: TeamTotals; theirs: TeamTotals };
+  players: PlayerLine[];
+  /** Los ítems finales juzgados por el mismo motor de la build, y los huecos de cada lado.
+   *  `unknown` son los que el motor no tiene en su pool (los de 6000 de oro de Mayhem): se
+   *  nombran en vez de desaparecer, porque si no el total de la build sería mentira. */
+  build: { items: ItemVerdict[]; gaps: string[]; theirGaps: string[]; unknown: string[] };
+  enemyProfile: Profile | null;
+}
+export type AnalysisAnswer = Analysis | NoAnalysis;
 
 /** Una partida guardada con su detalle, como la devuelve /api/games/{id}. */
 export interface SavedGame extends Omit<GameSummary, "purchases"> {

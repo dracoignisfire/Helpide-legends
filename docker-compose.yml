@@ -1,9 +1,9 @@
-name: aram-counter
+name: helpide-aram
 
 services:
   backend:
     build: ./backend
-    image: aram-counter-backend
+    image: helpide-aram-backend
     environment:
       LIVE_SOURCE: ${LIVE_SOURCE:-direct}
       LIVE_HOST: ${LIVE_HOST:-host.docker.internal}
@@ -42,7 +42,7 @@ services:
     # Misma imagen que el backend: si fueran dos tags distintos, `docker compose build backend`
     # dejaria el crawler corriendo codigo viejo.
     build: ./backend
-    image: aram-counter-backend
+    image: helpide-aram-backend
     profiles: ["stats"]
     command: ["python", "-m", "app.stats.crawler", "--loop"]
     environment:
@@ -71,5 +71,10 @@ services:
     restart: unless-stopped
 
 volumes:
+  # El nombre del volumen va fijo y NO sigue al del proyecto: si siguiera, renombrar la app
+  # (aram-counter -> helpide-aram) crearia un volumen vacio y se perderian /cache/stats.sqlite
+  # (los priors, miles de partidas) y /cache/games.sqlite (el historico propio, irrecuperable).
   cache:
+    name: aram-counter_cache
   ollama:
+    name: aram-counter_ollama

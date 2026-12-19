@@ -12,10 +12,15 @@ from ..engine.priors import Priors
 from ..engine.recommender import build_state
 from ..engine.timeline import Timeline
 from ..history import GameKey, History
+from ..postgame import parse_game
 from ..static_data import StaticData
 from .sources import RawSnapshot
 
 log = logging.getLogger(__name__)
+
+# Cuantos marcadores finales se bajan por vuelta. Es una peticion por partida y solo una vez en
+# la vida de cada una, asi que no hay ninguna prisa en ponerse al dia.
+DETAILS_PER_CYCLE = 3
 
 
 class Hub:
@@ -41,6 +46,7 @@ class Hub:
                 raw = await self.source.fetch()
                 await self.update(match_from_raw(raw, self.static))
                 self._backfill_results(raw)
+                await self._backfill_postgame(raw)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -91,6 +97,27 @@ class Hub:
                       if isinstance(gid, int) and isinstance(win, bool)}
         if n := self.history.set_results(resultados):
             log.info("Resultado completado en %d partida(s) del historial", n)
+
+    async def _backfill_postgame(self, raw: RawSnapshot) -> None:
+        """Baja el marcador final de las partidas guardadas a las que todavia les falta.
+
+        Solo corre fuera de partida (la fuente solo trae `lcu_results` ahi) y en lotes: lo que
+        el cliente ya no tenga en su historial se queda sin analisis para siempre, y eso es
+        justo lo que la UI etiqueta.
+        """
+        detalle = getattr(self.source, "game_detail", None)
+        if self.history is None or not raw.lcu_results or detalle is None:
+            return
+        ids = [str(gid) for gid, _ in raw.lcu_results if isinstance(gid, int)]
+        for gid in self.history.pending_postgame(ids)[:DETAILS_PER_CYCLE]:
+            crudo = await detalle(gid)
+            if crudo is None:
+                continue
+            pg = parse_game(crudo, self.static)
+            if pg is None:
+                continue
+            self.history.save_postgame(gid, pg)
+            log.info("Marcador final guardado para la partida %s", gid)
 
     async def set_mode(self, mode: str) -> None:
         self.mode = mode

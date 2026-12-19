@@ -514,11 +514,12 @@ function VerdictBody({ v, onPick }: { v: ItemVerdict; onPick?: (name: string) =>
 }
 
 /** Qué tan bien le viene a tu campeón cada ítem que ya compraste. */
-export function PurchaseReview({ purchases }: { purchases: Purchase[] }) {
+export function PurchaseReview({ purchases, title = "Lo que compraste" }:
+  { purchases: Purchase[]; title?: string }) {
   if (!purchases.length) return null;
   return (
     <div className="card">
-      <h2>Lo que compraste</h2>
+      <h2>{title}</h2>
       <div className="build">
         {purchases.map((c) => (
           <div className="build-item" key={c.id}>
@@ -731,17 +732,17 @@ function EvaluationResult({ ev, onPick }: { ev: Evaluation; onPick: (name: strin
   );
 }
 
-const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const SIDE_LABEL: Record<TimelineEvent["side"], string> = { me: "Tú", ally: "Aliado", enemy: "Enemigo" };
+export const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+export const SIDE_LABEL: Record<TimelineEvent["side"], string> = { me: "Tú", ally: "Aliado", enemy: "Enemigo" };
 
 /** Filas normalizadas que pinta el histórico, vengan de la partida actual o de una guardada. */
-interface Step { at: number; pid: string; side: TimelineEvent["side"]; champion: string; item: ItemBrief; }
+export interface Step { at: number; pid: string; side: TimelineEvent["side"]; champion: string; item: ItemBrief; }
 
 const SIDE_FILTERS: ["all" | TimelineEvent["side"], string][] = [
   ["all", "Todos"], ["me", "Tú"], ["ally", "Aliados"], ["enemy", "Enemigos"],
 ];
 
-function StepsByPlayer({ steps }: { steps: Step[] }) {
+export function StepsByPlayer({ steps }: { steps: Step[] }) {
   const porJugador = new Map<string, { champion: string; side: Step["side"]; evs: Step[] }>();
   for (const e of steps) {
     const row = porJugador.get(e.pid) ?? { champion: e.champion, side: e.side, evs: [] };
@@ -770,11 +771,13 @@ function StepsByPlayer({ steps }: { steps: Step[] }) {
   );
 }
 
-const fecha = (epoch: number) =>
+export const fecha = (epoch: number) =>
   new Date(epoch * 1000).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/** Histórico: la partida actual y las guardadas, con el orden y el minuto de cada compra. */
-export function TimelinePanel({ timeline }: { timeline: GameTimeline }) {
+/** Histórico de compras. En la vista de builds solo muestra la partida en curso (`saved=false`):
+ *  las partidas guardadas se miran en la vista de análisis, que es donde además se explican. */
+export function TimelinePanel({ timeline, saved: conGuardadas = true }:
+  { timeline: GameTimeline; saved?: boolean }) {
   const [side, setSide] = useState<"all" | TimelineEvent["side"]>("all");
   const [games, setGames] = useState<GameSummary[]>([]);
   const [selected, setSelected] = useState<string>("live");
@@ -784,6 +787,7 @@ export function TimelinePanel({ timeline }: { timeline: GameTimeline }) {
   const [error, setError] = useState("");
 
   const cargarLista = () => {
+    if (!conGuardadas) return;
     fetch("/api/games?limit=30")
       .then((r) => r.json() as Promise<GameSummary[]>)
       .then(setGames)
@@ -793,15 +797,15 @@ export function TimelinePanel({ timeline }: { timeline: GameTimeline }) {
   // La lista se refresca cuando arranca o termina la partida en curso: así la recién jugada
   // aparece sola, sin recargar la página.
   const sinPartidaActual = timeline.events.length === 0;
-  useEffect(cargarLista, [sinPartidaActual]);
+  useEffect(cargarLista, [sinPartidaActual, conGuardadas]);
 
   useEffect(() => {
-    if (selected === "live") return;
+    if (selected === "live" || !conGuardadas) return;
     fetch(`/api/games/${encodeURIComponent(selected)}`)
       .then((r) => r.json() as Promise<SavedGame>)
       .then((data) => setSaved({ id: selected, data }))
       .catch(() => setError("No pude leer esa partida"));
-  }, [selected]);
+  }, [selected, conGuardadas]);
 
   const viendoVivo = selected === "live";
   const detalle = !viendoVivo && saved?.id === selected ? saved.data : null;
@@ -815,23 +819,26 @@ export function TimelinePanel({ timeline }: { timeline: GameTimeline }) {
   const visibles = steps.filter((e) => side === "all" || e.side === side);
 
   if (viendoVivo && !timeline.events.length && !games.length) return null;
+  if (!conGuardadas && !timeline.events.length) return null;
 
   return (
     <div className="card">
       <h2>Histórico de compras <span className="muted small">{steps.length} compras</span></h2>
       <div className="row tabs">
-        <select value={selected} onChange={(e) => setSelected(e.target.value)}>
-          <option value="live">
-            {timeline.events.length ? "Partida actual" : "Partida actual (sin datos)"}
-          </option>
-          {games.map((g) => (
-            <option key={g.id} value={g.id}>
-              {fecha(g.startedAt)} · {g.myChampion ?? "?"}
-              {g.gameMode === "KIWI" ? " · Caos" : ""}
-              {g.win === null ? "" : g.win ? " · victoria" : " · derrota"}
+        {conGuardadas && (
+          <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+            <option value="live">
+              {timeline.events.length ? "Partida actual" : "Partida actual (sin datos)"}
             </option>
-          ))}
-        </select>
+            {games.map((g) => (
+              <option key={g.id} value={g.id}>
+                {fecha(g.startedAt)} · {g.myChampion ?? "?"}
+                {g.gameMode === "KIWI" ? " · Caos" : ""}
+                {g.win === null ? "" : g.win ? " · victoria" : " · derrota"}
+              </option>
+            ))}
+          </select>
+        )}
         {SIDE_FILTERS.map(([v, label]) => (
           <button key={v} className={`chip${side === v ? " on" : ""}`} onClick={() => setSide(v)}>{label}</button>
         ))}

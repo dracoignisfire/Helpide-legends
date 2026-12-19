@@ -1,7 +1,13 @@
-# El nombre de la app (revisión, sin cambiar nada todavía)
+# El nombre de la app
 
-Estado: **propuesta**. Hoy la app sigue llamándose *ARAM Counter Builder* / *ARAM Counter* en todas
-partes. Este documento es para decidir con calma y cambiarlo por partes cuando se quiera.
+Estado: **decidido**. La app se llama **Helpide Aram** desde el cambio de enfoque (builds +
+análisis de partidas). Lo de abajo es el análisis que llevó ahí y queda como registro; el único
+punto que seguía abierto (el volumen de caché) está resuelto: `docker-compose.yml` declara
+`cache` y `ollama` con `name:` fijo (`aram-counter_cache`, `aram-counter_ollama`), así que
+renombrar el proyecto de compose ya NO mueve los datos.
+
+El histórico: hasta ese momento la app se llamaba *ARAM Counter Builder* / *ARAM Counter* en todas
+partes.
 
 ## Qué hace la app, en una frase
 
@@ -76,7 +82,16 @@ De lo más barato e inofensivo a lo que rompe cosas:
      y volverlos a montar, o declarar el volumen con `name:` externo fijo para que no dependa del
      nombre del proyecto.
 
-## Decisión pendiente
+## Lo que se hizo
 
-Elegir uno de los cinco (o proponer otro) y hacer el paso 1. Los pasos 2 y 3 pueden esperar
-indefinidamente: el nombre visible es el que importa.
+Pasos 1 y 2 completos con el nombre **Helpide Aram**: texto visible (barra, `<title>`, README,
+`FastAPI(title=...)`, CLAUDE.md), `frontend/package.json` y, en `docker-compose.yml`, el `name:`
+del proyecto y el tag `image:` de backend y crawler.
+
+Del paso 3 se hizo lo que importaba: los volúmenes `cache` y `ollama` llevan `name:` fijo
+(`aram-counter_cache`, `aram-counter_ollama`), que es lo que evita la única pérdida real de datos.
+Queda sin hacer, a propósito, renombrar la carpeta del repo: cambiaría la ruta de trabajo y con
+ella la carpeta de memoria de Claude Code, y no se gana nada.
+
+Al levantar la primera vez con el nombre nuevo, los contenedores viejos quedan parados y hay que
+borrarlos a mano: `docker compose -p aram-counter down`.

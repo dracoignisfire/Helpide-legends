@@ -125,3 +125,14 @@ def test_describe_resuelve_nombres_y_quita_consumibles(static, tmp_path):
     assert vista["purchases"][0]["championName"] == "Jinx"
     assert h.describe("no-existe", static) is None
     h.close()
+
+
+def test_describe_descarta_los_items_que_no_son_de_build(static, tmp_path):
+    """Un id que no esta en `refs` es un abalorio o un consumible fuera de tienda (Porogalletas):
+    antes se pintaba como el numero crudo."""
+    h = History(tmp_path / "games.sqlite")
+    h.save(_key(), _timeline([(30, (220013,)), (120, (1,))]), [("Yo#LAN", "Jinx", "me")])
+    vista = h.describe("1768038749", static)
+    assert vista is not None
+    assert [p["itemName"] for p in vista["purchases"]] == ["Kraken Slayer"]
+    h.close()

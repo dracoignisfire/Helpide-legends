@@ -13,6 +13,18 @@ LIVE_PORT = 2999
 # El historial del cliente solo se consulta fuera de partida y como maximo cada tantos segundos:
 # sirve para completar el win/loss de lo ya guardado, no hace falta a 1 Hz.
 RECENT_EVERY = 30.0
+# Lo unico que se guarda de las estadisticas finales de cada jugador. Es una lista blanca a
+# proposito: el bloque `stats` de la LCU trae ~100 claves y el snapshot viaja por /api/ingest.
+STAT_KEYS = (
+    "win", "kills", "deaths", "assists", "champLevel", "goldEarned", "goldSpent",
+    "totalDamageDealtToChampions", "physicalDamageDealtToChampions",
+    "magicDamageDealtToChampions", "trueDamageDealtToChampions",
+    "totalDamageTaken", "damageSelfMitigated", "totalHeal", "totalUnitsHealed",
+    "totalHealsOnTeammates", "totalDamageShieldedOnTeammates",
+    "timeCCingOthers", "totalTimeCrowdControlDealt", "visionScore", "totalMinionsKilled",
+    "largestKillingSpree", "largestMultiKill",
+    "item0", "item1", "item2", "item3", "item4", "item5", "item6",
+)
 NOT_IN_GAME = frozenset({"None", "Lobby", "Matchmaking", "ReadyCheck", "ChampSelect",
                          "WaitingForStats", "PreEndOfGame", "EndOfGame", "TerminatedInError"})
 
@@ -44,6 +56,46 @@ def read_lockfile(path: str) -> tuple[int, str] | None:
         return int(parts[2]), parts[3]
     except (OSError, IndexError, ValueError):
         return None
+
+
+def trim_game(g: Any) -> dict | None:
+    """Una partida de la LCU recortada a lo que el analisis necesita.
+
+    El puuid no se copia: para cruzar los jugadores basta el campeon y el equipo, que es lo que
+    ya guarda el historial propio.
+    """
+    if not isinstance(g, dict) or not isinstance(gid := g.get("gameId"), int):
+        return None
+    parts = []
+    for p in g.get("participants") or []:
+        if not isinstance(p, dict):
+            continue
+        # La LCU anida las estadisticas en `stats`; Match-V5 las pone planas en el participante.
+        # Se leen de donde esten para no depender de cual de los dos esquemas devuelva el cliente.
+        crudo = p.get("stats")
+        st: dict = crudo if isinstance(crudo, dict) else p
+        parts.append({"participantId": p.get("participantId"), "championId": p.get("championId"),
+                      "championName": p.get("championName"), "teamId": p.get("teamId"),
+                      "stats": {k: st[k] for k in STAT_KEYS if k in st}})
+    ids = []
+    for i in g.get("participantIdentities") or []:
+        if not isinstance(i, dict):
+            continue
+        jugador = i.get("player")
+        pl: dict = jugador if isinstance(jugador, dict) else {}
+        ids.append({"participantId": i.get("participantId"),
+                    "gameName": pl.get("gameName"), "tagLine": pl.get("tagLine"),
+                    "summonerName": pl.get("summonerName")})
+    # Match-V5 no trae participantIdentities: el riotId va en el propio participante.
+    if not ids:
+        ids = [{"participantId": p.get("participantId"), "gameName": p.get("riotIdGameName"),
+                "tagLine": p.get("riotIdTagline") or p.get("riotIdTagLine"),
+                "summonerName": p.get("summonerName")}
+               for p in g.get("participants") or [] if isinstance(p, dict)]
+    return {"gameId": gid, "gameCreation": g.get("gameCreation"),
+            "gameDuration": g.get("gameDuration"), "gameMode": g.get("gameMode"),
+            "queueId": g.get("queueId"), "mapId": g.get("mapId"),
+            "participants": parts, "participantIdentities": ids}
 
 
 class DirectSource:
@@ -99,6 +151,26 @@ class DirectSource:
         except (httpx.HTTPError, ValueError):
             pass
         return snap
+
+    async def game_detail(self, game_id: str) -> dict | None:
+        """Las estadisticas finales de UNA partida ya jugada, del historial del propio cliente.
+
+        Es el mismo GET de solo lectura que el resto: /lol-match-history/v1/games/<id>. Solo se
+        pide para partidas que ya estan en el historial propio y a las que todavia les falta el
+        resumen, asi que es una vez por partida y nunca durante el juego.
+        """
+        lock = read_lockfile(self.lockfile_path)
+        if lock is None or not game_id.isdigit():
+            return None
+        port, password = lock
+        token = base64.b64encode(f"riot:{password}".encode()).decode()
+        headers = {"Authorization": f"Basic {token}", "Host": f"127.0.0.1:{port}"}
+        try:
+            data = await self._get(f"https://{self.host}:{port}/lol-match-history/v1/games/{game_id}",
+                                   headers)
+        except (httpx.HTTPError, ValueError):
+            return None
+        return trim_game(data)
 
     async def _recent_results(self, base: str, headers: dict) -> list | None:
         """[(gameId, gano)] de las ultimas partidas segun el propio cliente."""

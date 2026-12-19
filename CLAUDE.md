@@ -1,11 +1,18 @@
-# CLAUDE.md — ARAM Counter Builder
+# CLAUDE.md — Helpide Aram
 
 ## Qué es
-App local (Docker) que lee una partida de ARAM / ARAM: Mayhem en vivo y recomienda la build para
-contrarrestar al equipo enemigo según el objetivo del jugador, uno de cinco (ver MODES en
-engine/scoring.py): **Tanquear** (`tank`), **Luchar** (`bruiser`), **DPS** (`dps`), **Reventar**
-(`burst`) y **Antitanque** (`antitank`). Se ve en http://localhost:8080 en otra pantalla o el
-celular. Nunca es overlay.
+App local (Docker) con DOS vistas, que se eligen en el menú de la barra superior (la vista va en
+el hash de la URL: `#builds` / `#analisis`; no hay router, son dos):
+
+1. **Builds** (`#builds`): lee una partida de ARAM / ARAM: Mayhem en vivo y recomienda la build
+   para contrarrestar al equipo enemigo según el objetivo del jugador, uno de cinco (ver MODES en
+   engine/scoring.py): **Tanquear** (`tank`), **Luchar** (`bruiser`), **DPS** (`dps`),
+   **Reventar** (`burst`) y **Antitanque** (`antitank`).
+2. **Análisis de partidas** (`#analisis`): con la partida ya terminada, POR QUÉ se ganó o se
+   perdió. Cruza el marcador final del cliente con el histórico de compras y con el MISMO motor
+   de la build, puntuando los ítems finales contra los ítems finales del rival.
+
+Se ve en http://localhost:8080 en otra pantalla o el celular. Nunca es overlay.
 
 ## Reglas no negociables
 1. Solo lectura: GET a la LCU (credenciales del lockfile) y a la Live Client Data API (puerto 2999).
@@ -33,9 +40,18 @@ celular. Nunca es overlay.
   concretos se callan (`Context.real_kit`).
 - backend/app/live/sources.py — DirectSource (LCU + 2999 vía host.docker.internal) | PushSource (puente) | DemoSource.
   SOLO puede importar httpx + stdlib (lo reutiliza bridge/bridge.py).
+  `game_detail(gid)` baja el marcador final de UNA partida ya jugada
+  (`/lol-match-history/v1/games/<id>`); `trim_game` lo recorta a la lista blanca `STAT_KEYS`
+  porque el bloque `stats` de la LCU trae ~100 claves por jugador y el snapshot viaja por
+  /api/ingest. Lee las estadísticas de `stats` o del propio participante: el cliente puede
+  devolver el esquema viejo de la LCU o el de Match-V5 y no se sabe cuál toca. El puuid no se
+  copia: para cruzar jugadores basta el campeón y el equipo.
   La LCU exige `Host: 127.0.0.1:<puerto>`: con cualquier otro valor responde 403 aunque las
   credenciales del lockfile sean correctas. El puerto 2999 no lo pide.
 - backend/app/live/hub.py — bucle ~1 Hz: fuente → Match → estado JSON → WebSocket /ws. Resetea el modo al entrar a champ select.
+  Fuera de partida completa el victoria/derrota y, de a DETAILS_PER_CYCLE, el marcador final de
+  las partidas guardadas a las que les falta: es una petición por partida y una sola vez en su
+  vida, así que no hay prisa en ponerse al día.
 - backend/app/engine/match.py — Player/Match y parseo de LCU / Live Client. ARAM permite campeones repetidos
   entre equipos: nunca indexar jugadores por campeón.
 - backend/app/engine/profiles.py — arquetipo del campeón, vector de amenaza, perfil de equipo (0..1 por
@@ -81,6 +97,17 @@ celular. Nunca es overlay.
   qué tiene cada uno AHORA, así que el hub observa a ~1 Hz y anota la primera vez que ve cada
   ítem. Lleva CONTEO por ítem, no un set: un jugador puede llevar dos componentes iguales y puede
   recomprar uno tras combinarlo. Se indexa por `pid` (riotId), nunca por campeón.
+- backend/app/postgame.py — el marcador FINAL de una partida (`PostGame`/`Line`/`Totals`): bajas,
+  oro, daño hecho y recibido, curación, control e ítems finales de los diez. Se guarda crudo y el
+  análisis se calcula AL LEER, no al guardar: así una mejora del motor también mejora el resumen
+  de las partidas viejas. `heal_allies`/`shielded` quedan en 0 si el cliente no los publica, y los
+  factores que dependen de ellos se callan en vez de inventar un cero.
+- backend/app/engine/postmortem.py — por qué se ganó o se perdió. Cada `Factor` lleva su número y
+  un `impact` de -1 a 1; el resumen son los factores que más pesaron, y nunca afirma causa (la app
+  no ve las peleas ni la posición: eso lo dice `CAVEAT`, que va siempre en la tarjeta). Los
+  factores de build salen del motor de siempre: `review_purchases` sobre los ítems finales
+  (incluidas las botas) y `build_gaps` a los DOS lados, porque "ustedes no compraron anticuración
+  y ellos sí cubrieron lo suyo" es lo que el marcador del cliente no dice.
 - backend/app/engine/recommender.py — sugerencia de modo, opciones A/B/otro modo, situacionales, JSON de estado.
   `Situation` arma el Context una sola vez y la comparten la build y el evaluador: si cada uno
   armara el suyo, el veredicto de un ítem podría no coincidir con la build de la misma pantalla.
@@ -91,12 +118,19 @@ celular. Nunca es overlay.
   aggregate.py (priors por parche/campeón/ítem y condicionados al perfil enemigo),
   priors.py (SqlitePriors), backtest.py.
 - backend/app/history.py — /cache/games.sqlite: TUS partidas observadas en vivo (compras,
-  participantes, objetivo elegido, resultado). Separado de stats.sqlite a propósito: esa base la
+  participantes, objetivo elegido, resultado) + `game_postgame`, el marcador final. Esa tabla va
+  aparte porque llega después y puede no llegar nunca (el cliente solo guarda las últimas
+  partidas): su AUSENCIA es justo lo que marca una partida como no analizable, y la UI la etiqueta
+  «sin análisis» en vez de inventarse el resumen. Separado de stats.sqlite a propósito: esa base la
   puede volver a bajar el crawler, esta no se recupera. El id es el `gameId` de la LCU, que es el
   mismo de Match-V5; sin LCU se sintetiza con la hora. El win/loss lo completa el historial del
   propio cliente (`/lol-match-history/...`), consultado fuera de partida cada 30 s.
 - backend/data/*.json — overrides editables + catálogo de aumentos (reiniciar backend tras editarlos).
 - frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
+  App.tsx es solo el armazón: la barra, el menú de las dos vistas y el estado en vivo. La vista de
+  builds vive en `BuildsView` (mismo App.tsx) y la de análisis en src/analysis.tsx.
+  El histórico de compras solo lista partidas guardadas en la vista de análisis
+  (`<TimelinePanel saved={false}>` en builds): las guardadas se miran donde además se explican.
   styles.css define los tokens (color, radio, sombra) en :root: el color va ahí, no suelto
   en las reglas. La página se lee de arriba abajo en cinco secciones (`Section` + índice pegajoso
   `.secnav`): **objetivo** (tu campeón + con qué escala + el ítem que toca comprar), **enemigo**
@@ -167,6 +201,9 @@ score = w_off·ofensiva + w_def·defensa + residual + counters + prior
 - docker compose logs -f backend
 - curl http://localhost:8000/api/debug/items   (auditar ítems tras cada parche)
 - curl http://localhost:8000/api/games          (últimas partidas guardadas; /api/games/<id> el detalle)
+- curl http://localhost:8000/api/games/<id>/analysis
+  (por qué se ganó o se perdió. Responde 200 con `supported: false` y el motivo cuando no se
+  puede analizar: eso es una etiqueta para la UI, no un error)
 - curl -X POST http://localhost:8000/api/evaluate -H 'Content-Type: application/json' -d '{"item":"rabadon"}'
   (veredicto antes de comprar; nombre parcial y sin tildes. `mode` opcional para preguntar por el
   otro objetivo. Varios calces → kind "choices". Una pieza de receta ("orbe del olvido") → kind
@@ -189,6 +226,10 @@ score = w_off·ofensiva + w_def·defensa + residual + counters + prior
 
 ## Datos y límites
 - ARAM: cola 450 / gameMode ARAM / mapa 12. Mayhem: cola 2400 / gameMode KIWI.
+- El historial del propio cliente guarda ~20 partidas: lo que salga de ahí antes de que el hub
+  baje su marcador final se queda sin análisis para siempre. Por eso se pide en cuanto se puede
+  (cada vez que se está fuera de partida) y no al terminar la partida, que es cuando el cliente
+  todavía está escribiendo el resultado.
 - Riot API (fase 2): dev key caduca cada 24 h; personal key 20 req/s y 100 req/2 min. La clave nunca va al
   frontend ni aparece en el estado JSON: solo la leen el backend y el servicio crawler.
 - Meraki es comunitario y opcional: si falla, se sigue con Data Dragon y overrides.

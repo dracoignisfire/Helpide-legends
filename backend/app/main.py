@@ -15,6 +15,7 @@ from . import llm
 from .config import settings
 from .engine.augments import Offered, load_catalog, tag_vocabulary
 from .engine.match import Match, Player
+from .engine.postmortem import analyze, unsupported
 from .engine.recommender import evaluate, evaluate_parts, recipe_out, ref_out, situation
 from .engine.scoring import MODES, normalize_mode
 from .history import History
@@ -54,7 +55,7 @@ async def lifespan(app: FastAPI):
         history.close()
 
 
-app = FastAPI(title="ARAM Counter Builder", lifespan=lifespan)
+app = FastAPI(title="Helpide Aram", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
@@ -249,6 +250,32 @@ async def game(game_id: str) -> dict[str, Any]:
     if data is None:
         raise HTTPException(404, f"No tengo guardada la partida {game_id}")
     return data
+
+
+@app.get("/api/games/{game_id}/analysis")
+async def game_analysis(game_id: str) -> dict[str, Any]:
+    """Por que se gano o se perdio esa partida.
+
+    Devuelve 200 con `supported: false` cuando la partida no se puede analizar (se jugo antes de
+    que la app guardara el marcador final, o el cliente ya no la tiene en su historial): es una
+    etiqueta para la UI, no un error.
+    """
+    history: History = app.state.history
+    data = history.game(game_id)
+    if data is None:
+        raise HTTPException(404, f"No tengo guardada la partida {game_id}")
+    pg = history.postgame(game_id)
+    if pg is None:
+        # Un id sintetico (no numerico) nunca se va a poder cruzar con el cliente: la app arranco
+        # con la partida empezada y no llego a leer el gameId. Conviene decir cual de los dos es.
+        motivo = ("No tengo el marcador final de esta partida: se jugó antes de que la app lo "
+                  "guardara, o el cliente de League ya no la tiene en su historial reciente."
+                  if game_id.isdigit() else
+                  "Esta partida se guardó sin el identificador del cliente (la app arrancó con la "
+                  "partida ya empezada), así que no puedo cruzarla con el marcador final.")
+        return {**unsupported(motivo), "gameId": game_id, "startedAt": data.get("startedAt"),
+                "myChampion": data.get("myChampion"), "win": data.get("win")}
+    return analyze(hub().static, data, pg, app.state.priors)
 
 
 @app.get("/api/debug/items")

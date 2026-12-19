@@ -1,6 +1,11 @@
-# ARAM Counter
+# Helpide Aram
 
-Te dice qué build armar en ARAM según si quieres **aguantar** o **hacer daño**, contra el equipo enemigo real.
+Dos cosas, en dos vistas:
+
+- **Builds**: qué comprar en la partida en curso, contra el equipo enemigo real, según cuál de los
+  cinco objetivos elijas (Tanquear, Luchar, DPS, Reventar, Antitanque).
+- **Análisis de partidas**: una vez terminada, por qué se ganó o se perdió, cruzando el marcador
+  final del cliente con lo que compró cada uno y con el mismo motor que recomienda la build.
 
 ## Arranque
 1. Instala Docker Desktop.
@@ -9,8 +14,8 @@ Te dice qué build armar en ARAM según si quieres **aguantar** o **hacer daño*
 4. Abre http://localhost:8080 en tu segundo monitor, o desde el celular: `http://IP-DE-TU-PC:8080`.
    Si el 8080 ya está ocupado, cambia `UI_PORT` en el `.env`.
 
-## Qué ves
-- **Aguantar o hacer daño**: al entrar a selección de campeón te lo pregunta y te sugiere uno con su motivo.
+## Qué ves en Builds
+- **Tu objetivo**: al entrar a selección de campeón te sugiere uno de los cinco con su motivo.
 - **Builds**: opción A, una variante, y la del otro objetivo. Los ítems que ya compraste quedan fijos y marcados.
 - **Banca**: en selección de campeón te dice cuál de la banca encaja mejor con tus aliados y por qué;
   tu pick actual aparece al final como referencia.
@@ -20,11 +25,36 @@ Te dice qué build armar en ARAM según si quieres **aguantar** o **hacer daño*
 - **Histórico de compras**: en qué minuto compró cada cosa cada uno de los 10 jugadores, con
   filtro por bando, para revisar en qué orden se armaron las builds. Se arma mirando la partida
   a ~1 Hz, así que hay que tener la app abierta desde el inicio; si no, lo avisa.
-  Las partidas quedan guardadas en `games.sqlite` y el selector te deja abrir las últimas 30,
-  con el campeón, el modo y si ganaste. El resultado lo completa el cliente al terminar.
+  Las partidas quedan guardadas en `games.sqlite` y se miran en la vista de Análisis.
 - **Aumentos de Mayhem**: Riot no los publica por API, así que el panel te deja escribir los 3 que te
   ofrecen y marcar qué hacen; los rankea con las mismas reglas. Si anotas el aumento en
   `backend/data/mayhem_augments.json` ya no tienes que marcar sus etiquetas otra vez.
+
+## Qué ves en Análisis de partidas
+Una lista de tus últimas partidas y, para cada una, por qué se decidió:
+
+- **El veredicto**: una frase con el factor que más pesó y su número
+  ("Se perdió sobre todo por cambios: tu equipo hizo 23 bajas y encajó 41").
+- **Lo que se midió**: cada factor con su barra y su cifra — cambios, oro, daño repartido, quién
+  aguantó, curación y escudos a aliados, tus muertes contra las del resto de tu equipo, tu parte
+  del daño, cuánto daño sacaste por oro gastado, si las resistencias que compraste eran las que
+  pedía el daño que te hicieron de verdad, qué huecos dejó cada build y el ritmo de compras.
+- **El marcador completo** de los diez, con sus ítems finales, y los totales de los dos equipos.
+- **Tus ítems al final**, juzgados por el mismo motor de la build pero ya contra los ítems
+  finales que el rival terminó llevando.
+
+El resumen es correlación, no demostración: la app no ve las peleas ni la posición. Por eso cada
+punto va con su número y la tarjeta lo dice.
+
+### Partidas sin análisis
+El análisis necesita el marcador final, que la app baja del historial del propio cliente (el mismo
+GET de solo lectura con el que ya completaba el victoria/derrota). Hay dos casos en los que no lo
+puede conseguir y la partida sale etiquetada **sin análisis**:
+
+- se jugó antes de esta versión, o el cliente ya no la tiene en su historial reciente;
+- se guardó sin el identificador del cliente, porque la app arrancó con la partida empezada.
+
+Las compras de esas partidas sí están guardadas y se siguen viendo.
 
 ## Probar sin jugar
 - Pon `LIVE_SOURCE=demo` en `.env` y ejecuta `docker compose up -d`, o

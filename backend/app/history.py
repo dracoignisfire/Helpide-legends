@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .engine.timeline import Timeline
+from .postgame import PostGame
 from .static_data import StaticData
 
 log = logging.getLogger(__name__)
@@ -42,6 +43,16 @@ CREATE TABLE IF NOT EXISTS game_participant (
   champion  TEXT    NOT NULL,
   side      TEXT    NOT NULL,
   PRIMARY KEY (game_id, pid)
+);
+
+-- El marcador final que publica el cliente al terminar. Va aparte de `game` porque llega
+-- despues (y puede no llegar nunca: el cliente solo guarda las ultimas partidas), asi que su
+-- ausencia es justo lo que marca una partida como no analizable.
+CREATE TABLE IF NOT EXISTS game_postgame (
+  game_id     TEXT    PRIMARY KEY,
+  version     INTEGER NOT NULL,
+  captured_at INTEGER NOT NULL,
+  payload     TEXT    NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS game_purchase (
@@ -137,12 +148,49 @@ class History:
             log.warning("No se pudo guardar el resultado: %s", exc)
             return 0
 
+    def save_postgame(self, game_id: str, pg: PostGame) -> None:
+        """Guarda el marcador final. Se reemplaza si ya estaba: el cliente es la fuente."""
+        try:
+            with self.conn as conn:
+                conn.execute(
+                    "INSERT INTO game_postgame (game_id, version, captured_at, payload)"
+                    " VALUES (?,?,?,?) ON CONFLICT(game_id) DO UPDATE SET version=excluded.version,"
+                    " captured_at=excluded.captured_at, payload=excluded.payload",
+                    (game_id, pg.version, int(time.time()), pg.to_json()))
+        except sqlite3.Error as exc:
+            log.warning("No se pudo guardar el marcador de %s: %s", game_id, exc)
+
+    def pending_postgame(self, ids: list[str]) -> list[str]:
+        """De esos ids, los que estan en el historial y todavia no tienen marcador final."""
+        if not ids:
+            return []
+        marcas = ",".join("?" * len(ids))
+        try:
+            rows = self.conn.execute(
+                f"SELECT g.id FROM game g LEFT JOIN game_postgame pg ON pg.game_id = g.id"
+                f" WHERE g.id IN ({marcas}) AND pg.game_id IS NULL"
+                " ORDER BY g.started_at DESC", ids).fetchall()
+        except sqlite3.Error as exc:
+            log.warning("No se pudo mirar que partidas faltan: %s", exc)
+            return []
+        return [r["id"] for r in rows]
+
     # --- lectura ---
+
+    def postgame(self, game_id: str) -> PostGame | None:
+        try:
+            row = self.conn.execute(
+                "SELECT payload FROM game_postgame WHERE game_id = ?", (game_id,)).fetchone()
+        except sqlite3.Error as exc:
+            log.warning("No se pudo leer el marcador de %s: %s", game_id, exc)
+            return None
+        return PostGame.from_json(game_id, row["payload"]) if row else None
 
     def games(self, limit: int = 30) -> list[dict]:
         try:
             rows = self.conn.execute(
-                "SELECT g.*, (SELECT COUNT(*) FROM game_purchase p WHERE p.game_id = g.id) AS purchases"
+                "SELECT g.*, (SELECT COUNT(*) FROM game_purchase p WHERE p.game_id = g.id) AS purchases,"
+                " (SELECT COUNT(*) FROM game_postgame pg WHERE pg.game_id = g.id) AS analyzed"
                 " FROM game g ORDER BY g.started_at DESC LIMIT ?", (limit,)).fetchall()
         except sqlite3.Error as exc:
             log.warning("No se pudo leer el historial: %s", exc)
@@ -151,6 +199,8 @@ class History:
                  "myChampion": r["my_champion"], "modeChosen": r["mode_chosen"],
                  "fromStart": bool(r["from_start"]), "startedAt": r["started_at"],
                  "win": None if r["win"] is None else bool(r["win"]),
+                 # Sin marcador final la partida sale etiquetada: el analisis no se puede hacer.
+                 "analyzed": bool(r["analyzed"]),
                  "purchases": r["purchases"]} for r in rows]
 
     def describe(self, game_id: str, static: StaticData) -> dict | None:
@@ -164,13 +214,16 @@ class History:
         compras = []
         for row in data["purchases"]:
             ref = static.refs.get(int(row["item"]))
-            if ref is not None and ref.is_consumable:
+            # Sin ref no es una compra de build: `refs` tiene todo lo comprable del mapa 12, asi
+            # que lo que falte es un abalorio o un consumible que no sale en la tienda (el 220013
+            # que aparecia como id crudo son las Porogalletas).
+            if ref is None or ref.is_consumable:
                 continue
             champ = static.champions.get(row["champion"])
             compras.append({**row,
-                            "itemName": ref.name if ref else str(row["item"]),
-                            "itemImage": ref.image if ref else "",
-                            "isComponent": not ref.is_final if ref else False,
+                            "itemName": ref.name,
+                            "itemImage": ref.image,
+                            "isComponent": not ref.is_final,
                             "championName": champ.name if champ else row["champion"]})
         data["purchases"] = compras
         return data

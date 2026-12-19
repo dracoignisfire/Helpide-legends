@@ -362,6 +362,91 @@ details.build-fold > .build { margin-top: 8px; }
 .manual-grid input { margin-bottom: 6px; }
 @media (max-width: 700px) { .manual-grid { grid-template-columns: 1fr; } }
 
+/* --- menu principal: las dos mitades de la app --- */
+.mainnav { display: flex; gap: 4px; background: var(--inset); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.navbtn {
+  background: none; border: 1px solid transparent; padding: 5px 11px; font-size: 13px;
+  color: var(--muted); display: flex; align-items: center; gap: 6px; border-radius: 7px;
+}
+.navbtn:hover:not(.on) { background: var(--line-soft); color: var(--text); border-color: transparent; }
+.navbtn.on { background: var(--card); color: var(--accent); border-color: rgba(200, 170, 110, 0.35); font-weight: 600; }
+.navbtn .ico { font-size: 14px; }
+
+/* --- analisis de partidas: lista a un lado, el porque al otro --- */
+.analysis-grid {
+  display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 10px; align-items: start;
+  margin-top: 10px;
+}
+@media (max-width: 900px) { .analysis-grid { grid-template-columns: 1fr; } }
+.games-card { position: sticky; top: 10px; max-height: calc(100vh - 24px); overflow-y: auto; }
+.games { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.game-row {
+  width: 100%; display: flex; align-items: center; gap: 9px; text-align: left; padding: 7px 9px;
+  background: var(--inset); border: 1px solid var(--line-soft); font-size: 13px;
+}
+.game-row.on { border-color: var(--accent); background: linear-gradient(90deg, #1f1b13, var(--inset)); }
+.game-row .grow { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.game-row strong { font-size: 13.5px; }
+/* V / D / — : el resultado se lee antes que el texto */
+.res {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 6px; font-size: 11px; font-weight: 700;
+}
+.res.win { background: rgba(55, 211, 153, 0.16); color: var(--ok); }
+.res.loss { background: rgba(240, 90, 106, 0.16); color: var(--bad); }
+.res.unknown { background: var(--line-soft); color: var(--muted); }
+.res.big { width: auto; height: auto; padding: 4px 12px; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; }
+/* La etiqueta de las partidas que no se pueden analizar */
+.tag.warn-tag { color: var(--warn); border-color: rgba(229, 167, 60, 0.35); background: rgba(229, 167, 60, 0.1); }
+
+.verdict-card.win { border-color: rgba(55, 211, 153, 0.4); background: linear-gradient(180deg, #121d19, var(--card)); }
+.verdict-card.loss { border-color: rgba(240, 90, 106, 0.35); background: linear-gradient(180deg, #1d1416, var(--card)); }
+.headline { font-size: 15.5px; line-height: 1.5; margin: 11px 0 0; color: var(--text); }
+.card-inset { margin-top: 12px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+
+/* Cada factor medido: la barra dice cuanto peso y el color para que lado */
+.factors { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.factor {
+  background: var(--inset); border: 1px solid var(--line-soft); border-left: 2px solid var(--line);
+  border-radius: 0 9px 9px 0; padding: 8px 11px; font-size: 13px; color: var(--dim); line-height: 1.5;
+}
+.factor.pro { border-left-color: var(--ok); }
+.factor.contra { border-left-color: var(--bad); }
+.factor .f-head { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; }
+.factor .f-head strong { color: var(--text); font-size: 13.5px; }
+.f-bar { width: 70px; height: 5px; background: var(--line-soft); border-radius: 3px; overflow: hidden; flex: none; }
+.f-bar i { display: block; height: 100%; border-radius: 3px; background: var(--muted); }
+.factor.pro .f-bar i { background: var(--ok); }
+.factor.contra .f-bar i { background: var(--bad); }
+
+/* El hueco del rival se lee al reves que el propio: a nuestro favor */
+.gaps.good { border-left-color: var(--ok); }
+.gaps.good strong { color: var(--ok); }
+
+/* --- tablas del marcador --- */
+.table-wrap { overflow-x: auto; margin-top: 10px; }
+table.totals, table.score { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.totals { margin-top: 10px; }
+table.totals th, table.score th, table.totals td, table.score td {
+  text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line-soft);
+}
+table.totals thead th, table.score thead th {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+  font-weight: 600; white-space: nowrap;
+}
+table.totals tbody th, table.score tbody th { color: var(--dim); font-weight: 500; }
+table.totals td { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+table.totals td.better { color: var(--text); font-weight: 600; }
+table.score td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.score tbody th { display: flex; align-items: center; gap: 7px; min-width: 150px; border-bottom: none; }
+table.score tbody th .grow { display: flex; flex-direction: column; min-width: 0; }
+table.score tbody th img { border-radius: 6px; flex: none; }
+table.score tr.enemy { background: rgba(240, 90, 106, 0.04); }
+table.score tr.me { background: var(--accent-soft); }
+table.score tr.me strong { color: var(--accent); }
+table.score .track { display: block; width: 60px; margin-top: 3px; }
+table.score .mini-items { max-width: none; justify-content: flex-start; }
+
 /* --- celular --- */
 @media (max-width: 640px) {
   :root { font-size: 16px; }
@@ -372,4 +457,9 @@ details.build-fold > .build { margin-top: 8px; }
   button { min-height: 42px; }
   .mini-items { max-width: 110px; }
   .bar { grid-template-columns: 70px 1fr 30px; }
+  .topbar h1 { font-size: 15px; }
+  .mainnav { order: 3; width: 100%; }
+  .navbtn { flex: 1; justify-content: center; min-height: 38px; }
+  .games-card { position: static; max-height: none; }
+  table.score tbody th { min-width: 130px; }
 }
