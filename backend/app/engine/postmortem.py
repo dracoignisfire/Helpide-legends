@@ -67,6 +67,10 @@ class Factor:
     detail: str
     impact: float   # -1..1; positivo = a favor del resultado de tu equipo
     scope: str      # equipo | tu | build
+    # Como se nombra DENTRO de la frase del titular ("Se ganó sobre todo por ..."). Hace falta
+    # porque hay factores que cambian de sentido: "se ganó por tus muertes" dice justo lo
+    # contrario de lo que mide cuando moriste MENOS que tu equipo.
+    phrase: str = ""
 
     def out(self) -> dict:
         lado = "neutro" if abs(self.impact) < MIN_IMPACT else (
@@ -82,7 +86,8 @@ def _kills(mi: Totals, su: Totals) -> Factor | None:
     if total < 5:
         return None
     diff = mi.kills - su.kills
-    return Factor("kills", "Cambios", impact=_clamp(2.0 * diff / total), scope="equipo",
+    return Factor("kills", "Cambios", phrase="los cambios",
+                  impact=_clamp(2.0 * diff / total), scope="equipo",
                   detail=f"Tu equipo hizo {mi.kills} bajas y encajó {su.kills}. "
                          f"En ARAM cada muerte es tiempo de respawn sin poder volver a la línea.")
 
@@ -92,7 +97,8 @@ def _gold(mi: Totals, su: Totals) -> Factor | None:
     if abs(diff) < 2000:
         return None
     mas = "más" if diff > 0 else "menos"
-    return Factor("gold", "Oro", impact=_clamp(diff / 15000), scope="equipo",
+    return Factor("gold", "Oro", phrase="la diferencia de oro",
+                  impact=_clamp(diff / 15000), scope="equipo",
                   detail=f"Terminaron con {_mil(abs(diff))} de oro {mas} que el rival "
                          f"({_mil(mi.gold)} contra {_mil(su.gold)}).")
 
@@ -102,7 +108,8 @@ def _damage(mi: Totals, su: Totals) -> Factor | None:
     if total <= 0:
         return None
     share = mi.damage / total
-    return Factor("damage", "Daño repartido", impact=_clamp(4.0 * (share - 0.5)), scope="equipo",
+    return Factor("damage", "Daño repartido", phrase="el daño repartido",
+                  impact=_clamp(4.0 * (share - 0.5)), scope="equipo",
                   detail=f"Tu equipo repartió el {_pct(share)} del daño a campeones de la partida "
                          f"({_mil(mi.damage)} contra {_mil(su.damage)}).")
 
@@ -116,7 +123,8 @@ def _frontline(mi: Totals, su: Totals) -> Factor | None:
     if abs(share - 0.5) < 0.08:
         return None
     quien = "Tu equipo" if share > 0.5 else "El rival"
-    return Factor("frontline", "Primera línea", impact=_clamp(2.5 * (share - 0.5)), scope="equipo",
+    return Factor("frontline", "Primera línea", phrase="quién aguantó la pelea",
+                  impact=_clamp(2.5 * (share - 0.5)), scope="equipo",
                   detail=f"{quien} bloqueó más daño con resistencias y escudos: "
                          f"{_mil(mi.mitigated)} contra {_mil(su.mitigated)}. "
                          f"Es la señal de quién tenía con qué entrar a la pelea.")
@@ -134,8 +142,8 @@ def _support(mi: Totals, su: Totals) -> Factor | None:
     if abs(share - 0.5) < 0.12:
         return None
     quien = "Tu equipo" if share > 0.5 else "El rival"
-    return Factor("support", "Curación y escudos", impact=_clamp(1.6 * (share - 0.5)),
-                  scope="equipo",
+    return Factor("support", "Curación y escudos", phrase="la curación y los escudos",
+                  impact=_clamp(1.6 * (share - 0.5)), scope="equipo",
                   detail=f"{quien} sostuvo más a los suyos: {_mil(mio)} de curación y escudos a "
                          f"aliados contra {_mil(suyo)}.")
 
@@ -148,6 +156,11 @@ def _support(mi: Totals, su: Totals) -> Factor | None:
 SUPPORTING = FRONTLINE | {"enchanter"}
 
 
+def _archetype(static: StaticData, champion: str) -> str:
+    c = static.champions.get(champion)
+    return archetype_of(c, static) if c is not None else ""
+
+
 def _role(static: StaticData, champion: str) -> str:
     c = static.champions.get(champion)
     if c is None:
@@ -155,19 +168,10 @@ def _role(static: StaticData, champion: str) -> str:
     return "linea" if archetype_of(c, static) in SUPPORTING else "dano"
 
 
-def _peers(static: StaticData, mine: Line, todos: list[Line]) -> list[Line]:
-    mio = _role(static, mine.champion)
-    return [ln for ln in todos if ln is not mine and _role(static, ln.champion) == mio]
-
-
 def _share(ln: Line, mine: Line, mi_dmg: int, su_dmg: int) -> float:
     """La parte del dano de SU PROPIO equipo: asi se comparan jugadores de partidas desparejas."""
     base = mi_dmg if ln.team == mine.team else su_dmg
     return ln.damage / base if base > 0 else 0.0
-
-
-def _rol_texto(n: int) -> str:
-    return f"{n} campeones del mismo papel" if n > 1 else "el otro campeón del mismo papel"
 
 
 def _your_deaths(mine: Line, equipo: list[Line]) -> Factor | None:
@@ -178,31 +182,55 @@ def _your_deaths(mine: Line, equipo: list[Line]) -> Factor | None:
     diff = mine.deaths - media
     if abs(diff) < 2:
         return None
-    return Factor("your_deaths", "Tus muertes", impact=_clamp(-diff / 6), scope="tu",
+    return Factor("your_deaths", "Tus muertes", scope="tu", impact=_clamp(-diff / 6),
+                  phrase="lo poco que moriste" if diff < 0 else "tus muertes",
                   detail=f"Moriste {mine.deaths} veces; el resto de tu equipo murió "
                          f"{media:.1f} de media.")
 
 
 def _your_damage(static: StaticData, mine: Line, todos: list[Line], mi_dmg: int,
                  su_dmg: int) -> Factor | None:
-    pares = _peers(static, mine, todos)
+    """Tu parte del daño de tu equipo, contra la de los campeones del MISMO arquetipo.
+
+    Mismo criterio que `_your_gold_use` y por el mismo motivo: comparar el 12 % de un Sion con el
+    23 % de unos luchadores lo marcaba "en contra" por hacer exactamente su trabajo. Si no hay dos
+    campeones de su tipo en la partida, no hay comparación justa y no se dice nada; lo del tanque
+    ya lo cuentan "Primera línea" y "Tus muertes".
+    """
+    arquetipo = _archetype(static, mine.champion)
+    pares = [ln for ln in todos
+             if ln is not mine and _archetype(static, ln.champion) == arquetipo]
     if mi_dmg <= 0 or len(pares) < 2:
         return None
     mio = _share(mine, mine, mi_dmg, su_dmg)
     media = sum(_share(p, mine, mi_dmg, su_dmg) for p in pares) / len(pares)
     if abs(mio - media) < 0.05:
         return None
-    return Factor("your_damage", "Tu daño", impact=_clamp(3.0 * (mio - media)), scope="tu",
+    comoyo = ARCHETYPE_LABELS.get(arquetipo, "campeones").lower()
+    return Factor("your_damage", "Tu daño", phrase="tu parte del daño",
+                  impact=_clamp(3.0 * (mio - media)), scope="tu",
                   detail=f"Hiciste el {_pct(mio)} del daño a campeones de tu equipo "
-                         f"({_mil(mine.damage)}); los otros {_rol_texto(len(pares))} hicieron el "
-                         f"{_pct(media)} del de los suyos.")
+                         f"({_mil(mine.damage)}); los otros {len(pares)} de tipo {comoyo} "
+                         f"hicieron el {_pct(media)} del de los suyos.")
 
 
 def _your_gold_use(static: StaticData, mine: Line, todos: list[Line]) -> Factor | None:
-    """Dano a campeones por oro gastado, contra los jugadores del mismo papel."""
-    if mine.gold_spent <= 0:
+    """Daño a campeones por oro gastado, contra campeones del MISMO arquetipo.
+
+    Solo para los que están ahí para hacer daño, y solo contra su propio arquetipo. Las dos
+    restricciones salen de equivocarse dos veces con esto:
+    - comparando contra los diez, un tanque siempre "rendía un 46 % menos" por hacer su trabajo;
+    - midiéndole al tanque el daño bloqueado en vez del daño, pasaba a "un 278 % más" porque se
+      comparaba contra luchadores, que no compran resistencias.
+    Un tanque no tiene con quién compararse en un ARAM de diez, y entonces lo honesto es no
+    decir nada: lo suyo ya lo cuentan "Primera línea" y "Tus muertes", que sí son comparaciones
+    justas. Por eso se exige el mismo arquetipo y al menos dos iguales.
+    """
+    if mine.gold_spent <= 0 or _role(static, mine.champion) != "dano":
         return None
-    pares = [ln for ln in _peers(static, mine, todos) if ln.gold_spent > 0]
+    arquetipo = _archetype(static, mine.champion)
+    pares = [ln for ln in todos
+             if ln is not mine and ln.gold_spent > 0 and _archetype(static, ln.champion) == arquetipo]
     if len(pares) < 2:
         return None
     media = sum(ln.damage / ln.gold_spent for ln in pares) / len(pares)
@@ -211,10 +239,12 @@ def _your_gold_use(static: StaticData, mine: Line, todos: list[Line]) -> Factor 
         return None
     rel = mio / media - 1
     mas = "más" if rel > 0 else "menos"
-    return Factor("gold_use", "Rendimiento del oro", impact=_clamp(1.0 * rel), scope="tu",
+    comoyo = ARCHETYPE_LABELS.get(arquetipo, "campeones").lower()
+    return Factor("gold_use", "Rendimiento del oro", phrase="lo que rindió tu oro",
+                  impact=_clamp(1.0 * rel), scope="tu",
                   detail=f"Cada 1000 de oro que gastaste se convirtieron en {_mil(mio * 1000)} de "
                          f"daño a campeones, un {_pct(abs(rel))} {mas} que los otros "
-                         f"{_rol_texto(len(pares))}.")
+                         f"{len(pares)} de tipo {comoyo} de la partida.")
 
 
 # --- factores de build (aqui entra el motor) ---
@@ -255,26 +285,42 @@ def _resists(static: StaticData, mine: Line, su: Totals, ciego: bool) -> Factor 
     return None
 
 
+def _primero(huecos: list[str], n: int = 2) -> str:
+    """Los huecos mas urgentes, en una frase. La lista entera va en `build.gaps` para la UI:
+    meter siete huecos en el resumen lo vuelve ilegible y ninguno se queda con el peso."""
+    if len(huecos) <= n:
+        return " · ".join(huecos)
+    resto = len(huecos) - n
+    return f"{' · '.join(huecos[:n])} (y {resto} más)"
+
+
 def _gaps(nuestros: list[str], suyos: list[str]) -> Factor | None:
-    """Lo que cada equipo NUNCA cubrio contra el otro, con el mismo criterio que la build en vivo."""
+    """Lo que cada equipo NUNCA cubrio contra el otro, con el mismo criterio que la build en vivo.
+
+    Lo que pesa no es cuantos huecos hay sino la DIFERENCIA: en ARAM los dos equipos dejan
+    huecos casi siempre, y lo que dice algo es quien dejo menos.
+    """
     if not nuestros and not suyos:
         return None
     if nuestros and not suyos:
-        return Factor("gaps", "Huecos de la build", impact=-0.6, scope="build",
-                      detail=f"A las builds de tu equipo les faltó {' · '.join(nuestros)}. "
-                             f"El rival cubrió todo lo que ustedes pedían.")
+        return Factor("gaps", "Huecos de la build", phrase="lo que no cubrió tu build",
+                      impact=-0.6, scope="build",
+                      detail=f"A las builds de tu equipo les faltó {_primero(nuestros)}, y el "
+                             f"rival cubrió todo lo que ustedes pedían.")
     if suyos and not nuestros:
-        return Factor("gaps", "Huecos de la build", impact=0.5, scope="build",
+        return Factor("gaps", "Huecos de la build", phrase="lo que el rival no cubrió",
+                      impact=0.5, scope="build",
                       detail=f"Ustedes cubrieron todo lo que pedía el rival, y a él le faltó "
-                             f"{' · '.join(suyos)}.")
+                             f"{_primero(suyos)}.")
     diff = len(suyos) - len(nuestros)
-    if diff == 0:
-        return Factor("gaps", "Huecos de la build", impact=0.0, scope="build",
-                      detail=f"Los dos equipos dejaron huecos: a ustedes les faltó "
-                             f"{' · '.join(nuestros)}; a ellos, {' · '.join(suyos)}.")
-    return Factor("gaps", "Huecos de la build", impact=_clamp(0.25 * diff), scope="build",
-                  detail=f"A ustedes les faltó {' · '.join(nuestros)}; a ellos, "
-                         f"{' · '.join(suyos)}.")
+    frase = ("lo que el rival no cubrió" if diff > 0 else "lo que no cubrió tu build")
+    quien = ("Dejaron menos huecos que el rival" if diff > 0 else
+             "El rival dejó menos huecos que ustedes" if diff < 0 else
+             "Los dos equipos dejaron los mismos huecos")
+    return Factor("gaps", "Huecos de la build", phrase=frase, impact=_clamp(0.25 * diff),
+                  scope="build",
+                  detail=f"{quien} ({len(nuestros)} contra {len(suyos)}). A ustedes les faltó "
+                         f"{_primero(nuestros)}; a ellos, {_primero(suyos)}.")
 
 
 def _build_quality(revision: list[dict], sin_juzgar: int = 0) -> Factor | None:
@@ -293,13 +339,13 @@ def _build_quality(revision: list[dict], sin_juzgar: int = 0) -> Factor | None:
         nombres = ", ".join(str(r["name"]) for r in malos[:3])
         verbo = "no es el que el motor habría comprado" if len(malos) == 1 else (
             "no son los que el motor habría comprado")
-        return Factor("build_quality", "Tu build", impact=_clamp(-0.8 * len(malos) / n),
-                      scope="build",
+        return Factor("build_quality", "Tu build", phrase="tu build",
+                      impact=_clamp(-0.8 * len(malos) / n), scope="build",
                       detail=f"De tus {n} ítems juzgados, {len(malos)} {verbo} contra ese "
                              f"equipo: {nombres}.{aparte}")
     if len(buenos) >= max(2, n - 1):
         plural = "Los" if n > 1 else "El"
-        return Factor("build_quality", "Tu build", impact=0.4, scope="build",
+        return Factor("build_quality", "Tu build", phrase="tu build", impact=0.4, scope="build",
                       detail=f"{plural} {n} ítems que compraste estaban entre los que el motor "
                              f"recomienda contra ese equipo.{aparte}")
     return None
@@ -338,7 +384,8 @@ def _pace(static: StaticData, purchases: list[dict], from_start: bool) -> Factor
     if abs(diff) < 45:
         return None
     antes = "antes" if diff > 0 else "después"
-    return Factor("pace", "Ritmo de compras", impact=_clamp(diff / 240), scope="build",
+    return Factor("pace", "Ritmo de compras", phrase="el ritmo de compras",
+                  impact=_clamp(diff / 240), scope="build",
                   detail=f"Tu segundo ítem completo llegó en el minuto {_mmss(mio)} y el del "
                          f"enemigo medio en el {_mmss(suyo)}: {_mmss(abs(diff))} {antes}.")
 
@@ -364,7 +411,8 @@ def _summary(win: bool | None, factores: list[Factor]) -> tuple[str, list[str]]:
                   else "Perdieron sin que nada destacara en el marcador: estuvo pareja.")
         return cabeza, [f.detail for f in otros[:2]]
     verbo = "Se ganó" if win else "Se perdió"
-    cabeza = f"{verbo} sobre todo por {decisivos[0].title.lower()}. {decisivos[0].detail}"
+    primero = decisivos[0]
+    cabeza = f"{verbo} sobre todo por {primero.phrase or primero.title.lower()}. {primero.detail}"
     cuerpo = [f.detail for f in decisivos[1:3]]
     if otros:
         # `otros` es lo que empujaba para el otro lado: en una victoria, lo que jugaba en contra.

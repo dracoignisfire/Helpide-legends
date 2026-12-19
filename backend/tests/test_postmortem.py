@@ -161,10 +161,78 @@ def test_el_resumen_explica_la_derrota(static):
     assert {"kills", "gold", "damage"} <= claves
     kills = next(f for f in out["factors"] if f["key"] == "kills")
     assert kills["side"] == "contra" and "53" in kills["detail"]
-    # Mi dano personal fue lo unico a favor
-    mio = next(f for f in out["factors"] if f["key"] == "your_damage")
-    assert mio["side"] == "pro"
+    # Jinx es la unica tiradora de la partida: sin otros dos de su tipo no hay comparacion justa
+    # de su parte del dano, y entonces no se dice nada en vez de compararla con un tanque.
+    assert "your_damage" not in claves
     assert out["caveat"]
+
+
+def test_tu_parte_del_dano_solo_se_compara_entre_iguales(static):
+    """Con tres magos en la partida sí hay comparación, y ahí el factor aparece."""
+    crudo = _lcu_game()
+    # Lux (8) y Brand (9) ya estan en mi equipo; pongo un tercer mago enfrente en vez de Malphite
+    crudo["participants"][8]["championId"] = 9
+    pg = parse_game(trim_game(crudo) or {}, static)
+    assert pg is not None
+    # Yo paso a ser Lux: tres magos en la partida (Lux, Brand, Brand)
+    mia = {**_saved_game(), "myChampion": "Lux", "myPid": "P2#LAN"}
+    out = analyze(static, mia, pg)
+    factor = next((f for f in out["factors"] if f["key"] == "your_damage"), None)
+    assert factor is not None and "de tipo mago ap" in factor["detail"]
+
+
+def test_el_titular_no_dice_que_se_gano_por_tus_muertes(static):
+    """"Se ganó sobre todo por tus muertes" decía justo lo contrario de lo que mide el factor
+    cuando moriste MENOS que tu equipo. Cada factor lleva su frase para el titular."""
+    from app.engine.postmortem import _your_deaths
+    from app.postgame import Line
+
+    def linea(muertes, team=100):
+        return Line(champion="Jinx", team=team, win=True, deaths=muertes)
+
+    yo = linea(2)
+    pocas = _your_deaths(yo, [yo, linea(9), linea(10), linea(8), linea(9)])
+    assert pocas is not None and pocas.impact > 0 and pocas.phrase == "lo poco que moriste"
+    yo2 = linea(14)
+    muchas = _your_deaths(yo2, [yo2, linea(3), linea(2), linea(4), linea(3)])
+    assert muchas is not None and muchas.impact < 0 and muchas.phrase == "tus muertes"
+
+
+def test_el_oro_solo_se_compara_entre_iguales(static):
+    """Un tanque no tiene con quién compararse en daño por oro, y entonces no se dice nada.
+
+    Se intentó dos veces y las dos salieron mal: contra los diez, un Sion que hizo su trabajo
+    "rendía un 46 % menos"; midiéndole el daño bloqueado, pasaba a "un 278 % más" porque se
+    comparaba contra luchadores, que no compran resistencias.
+    """
+    from app.engine.postmortem import _your_gold_use
+    from app.postgame import Line
+
+    def linea(champ, dmg, mit=0, oro=10000):
+        return Line(champion=champ, team=100, win=True, damage=dmg, mitigated=mit, gold_spent=oro)
+
+    tanque = linea("Malphite", 10000, 60000)
+    todos = [tanque, linea("Sett", 12000, 20000), linea("Aatrox", 11000, 18000),
+             linea("Jinx", 40000), linea("Caitlyn", 38000), linea("Lux", 36000)]
+    assert _your_gold_use(static, tanque, todos) is None
+
+    # Jinx contra las otras dos tiradoras: ahí sí hay comparación, y rindió más
+    jinx = todos[3]
+    g = _your_gold_use(static, jinx, [*todos, linea("Caitlyn", 20000)])
+    assert g is not None and "daño a campeones" in g.detail and "tirador" in g.detail
+    assert g.impact > 0
+
+
+def test_el_resumen_de_huecos_no_es_una_lista_infinita(static):
+    """Siete huecos en una frase no los lee nadie; la lista entera va en `build.gaps`."""
+    from app.engine.postmortem import _gaps
+    nuestros = [f"hueco {i}" for i in range(4)]
+    suyos = [f"suyo {i}" for i in range(3)]
+    f = _gaps(nuestros, suyos)
+    assert f is not None
+    assert "y 2 más" in f.detail and "y 1 más" in f.detail
+    assert f.detail.count("·") == 2  # dos por lado, no siete
+    assert "4 contra 3" in f.detail
 
 
 def test_el_motor_senala_el_hueco_de_anticuracion(static):
