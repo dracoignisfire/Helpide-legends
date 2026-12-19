@@ -18,12 +18,47 @@ objetivos y la fase de líneas; y los priors (lo que la gente compra de verdad) 
 de ARAM hasta que el crawler junte muestra de Grieta. Toma en cuenta tu rol para sugerirte el
 objetivo, pero todavía no para condicionar los ítems.
 
-## Arranque
+## Arranque (la primera vez)
 1. Instala Docker Desktop.
 2. `cp .env.example .env` y ajusta `LOL_DIR` si League no está en la ruta por defecto.
 3. `docker compose up -d --build`
 4. Abre http://localhost:8080 en tu segundo monitor, o desde el celular: `http://IP-DE-TU-PC:8080`.
    Si el 8080 ya está ocupado, cambia `UI_PORT` en el `.env`.
+
+## Después: se queda arriba sola
+`backend` y `frontend` llevan `restart: unless-stopped`, así que **al abrir Docker Desktop vuelven
+solos** y la app ya está en el navegador. No hay que correr nada.
+
+La excepción es la palabra *unless*: si alguna vez los paras a propósito (`docker compose stop` o
+`down`, o el botón de parar en Docker Desktop), Docker respeta esa decisión y **no** los vuelve a
+levantar. Para volver al modo "arranca sola", una vez:
+
+```bash
+docker compose up -d
+```
+
+Si además quieres que no haya ni que abrir Docker Desktop: *Settings → General → "Start Docker
+Desktop when you sign in to your computer"*. Es un ajuste de Docker, no del proyecto.
+
+### Cuándo hace falta reconstruir
+La imagen del backend **copia el código al construirla**, así que abrir Docker ejecuta la última
+imagen que construiste, no lo que tengas en disco.
+
+| Situación | Comando |
+|---|---|
+| Solo reiniciaste el PC o Docker | nada, ya está corriendo |
+| Cambiaste código, o hiciste `git pull` | `docker compose up -d --build` |
+| Cambiaste algo de `backend/data/*.json` | `docker compose restart backend` (van montados, no copiados) |
+| Cambiaste el `.env` | `docker compose up -d` |
+
+### Actualizar a la última versión
+```bash
+git pull
+docker compose up -d --build
+```
+Los datos no se tocan: `/cache/stats.sqlite` (los priors) y `/cache/games.sqlite` (tu histórico)
+viven en un volumen con nombre fijo, que sobrevive a reconstrucciones e incluso a renombrar el
+proyecto (ver `docs/naming.md`).
 
 ## Qué ves en Builds
 - **Tu objetivo**: al entrar a selección de campeón te sugiere uno de los cinco con su motivo.
