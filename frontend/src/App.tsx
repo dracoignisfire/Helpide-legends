@@ -27,11 +27,22 @@ function viewFromHash(): View {
   return window.location.hash.replace("#", "") === "analisis" ? "analisis" : "builds";
 }
 
+/** El reloj de la partida. Va aquí y no solo en la barra: el consejo de CUÁNDO comprar algo se
+ *  lee junto al ítem, y en un tablero a todo el ancho una píldora en la esquina no la ve nadie. */
+function Clock({ rec }: { rec: Recommendation }) {
+  if (rec.minute === null) return null;
+  return (
+    <span className="clock" title={`Una partida de ARAM dura ${rec.gameMinutes} min de mediana, medido de las partidas guardadas`}>
+      ⏱ minuto {Math.round(rec.minute)} · quedan ~{rec.remainingMinutes} min
+    </span>
+  );
+}
+
 /** La tarjeta principal: el ítem que toca comprar ahora, con su justificación abierta. */
-function NextItem({ item, enGame }: { item: ItemPick; enGame: boolean }) {
+function NextItem({ item, enGame, rec }: { item: ItemPick; enGame: boolean; rec: Recommendation }) {
   return (
     <div className="card highlight">
-      <h2>{enGame ? "Compra esto ahora" : "Primer ítem"}</h2>
+      <h2>{enGame ? "Compra esto ahora" : "Primer ítem"}<Clock rec={rec} /></h2>
       <div className="hero">
         <ItemIcon item={item} size={60} />
         <div className="grow">
@@ -110,10 +121,10 @@ function BuildsView({ state, rec, chooseMode }: {
         <div className="dcol">
           <Section id="build" eyebrow="Recomendación" title="Qué comprar">
             {rec.nextItem
-              ? <NextItem item={rec.nextItem} enGame={state.status === "in_game"} />
+              ? <NextItem item={rec.nextItem} enGame={state.status === "in_game"} rec={rec} />
               : (
                 <div className="card">
-                  <h2>Compra esto ahora</h2>
+                  <h2>Compra esto ahora<Clock rec={rec} /></h2>
                   <p className="muted small nomargin">
                     Ya tienes los seis ítems de la build: mira la revisión de tus compras.
                   </p>
@@ -215,13 +226,6 @@ export default function App() {
             {rec.priorsSource === "stats"
               ? `📊 partidas reales${rec.priorsPatch ? ` · ${rec.priorsPatch}` : ""}`
               : "📐 reglas"}
-          </span>
-        )}
-        {/* Con qué reloj puntuó: lo que se potencia vale distinto según lo que quede, así que
-            el jugador tiene que poder ver de dónde sale ese consejo. */}
-        {view === "builds" && rec?.minute !== null && rec !== null && (
-          <span className="tag" title={`Una partida de ARAM dura ${rec.gameMinutes} min de mediana, medido de las partidas de la base`}>
-            ⏱ min {Math.round(rec.minute ?? 0)} · quedan ~{rec.remainingMinutes}
           </span>
         )}
         {state?.patch && <span className="tag">Parche {state.patch}</span>}

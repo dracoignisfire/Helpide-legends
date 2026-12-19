@@ -127,6 +127,27 @@ def test_la_situacion_toma_la_duracion_de_los_priors(static):
     assert s.context().remaining == 6.0
 
 
+def test_el_reloj_llega_al_estado_que_recibe_la_UI(static):
+    """El camino de verdad es build_state(match), no recommend(): es el JSON que viaja por el
+    WebSocket. Probando solo recommend() no se veria si el reloj se pierde en el medio."""
+    from app.engine.match import Match
+    from app.engine.recommender import build_state
+
+    en_partida = Match(phase="in_game", game_mode="ARAM", queue_id=450, map_id=12,
+                       game_time=7.5 * 60, me=Player("Sett"), enemies=[Player("Zed")])
+    rec = build_state(en_partida, static, "tank")["recommendation"]
+    assert rec["minute"] == 7.5 and rec["remainingMinutes"] == 12
+
+    # En seleccion de campeon no hay reloj y se asume la partida entera por delante
+    seleccion = Match(phase="champ_select", game_mode="ARAM", me=Player("Sett"))
+    rec2 = build_state(seleccion, static, "tank")["recommendation"]
+    assert rec2["minute"] is None and rec2["remainingMinutes"] == round(GAME_MINUTES)
+
+    # Y un reloj en cero (la partida acaba de arrancar) no se confunde con "sin reloj"
+    arranque = Match(phase="in_game", game_mode="ARAM", game_time=0.0, me=Player("Sett"))
+    assert build_state(arranque, static, "tank")["recommendation"]["minute"] is None
+
+
 def test_el_estado_dice_con_que_reloj_puntuo(static):
     _con_cargas(static, hp=600, minutes=10)
     rec = recommend(static, Player("Sett"), [], [Player("Zed")], "tank", None, minute=7.0)
