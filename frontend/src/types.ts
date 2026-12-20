@@ -245,6 +245,39 @@ export interface SavedGame extends Omit<GameSummary, "purchases"> {
   }[];
 }
 
+/** Un hechizo de invocador de un jugador, con su reloj.
+ *
+ * `cooldown` ya trae la aceleración aplicada; `baseCooldown` es el de la ficha de Data Dragon.
+ * `castAt`/`readyAt` van en segundos de PARTIDA (no en hora del reloj), y son null mientras
+ * nadie haya marcado el lanzamiento: ninguna API dice cuándo lanza nadie sus hechizos. */
+export interface SpellSlot {
+  key: string; name: string; image: string;
+  cooldown: number; baseCooldown: number;
+  /** Aceleración total y de dónde sale cada punto ("Botas de Lucidez (+10)"). */
+  haste: number; hasteWhy: string[];
+  castAt: number | null; readyAt: number | null;
+}
+
+/** Una fila del tablero: un jugador con sus dos hechizos. */
+export interface SpellRow {
+  pid: string; side: "me" | "ally" | "enemy"; player: string;
+  champion: string; championName: string; image: string; role: string | null;
+  /** Marcado a mano: la runa de los demás no se puede ver. */
+  insight: boolean;
+  /** Vacío mientras el cliente no publique sus hechizos. */
+  spells: SpellSlot[];
+}
+
+export interface SpellBoardState {
+  players: SpellRow[];
+  /** Aceleración que regala el mapa (data/summoner_overrides.json). */
+  mapHaste: number;
+  /** Perspicacia Cósmica con el número del parche. null si no se pudo leer el árbol de runas. */
+  insightRune: { name: string; haste: number } | null;
+  /** false = el cliente todavía no dice qué lleva nadie. */
+  known: boolean;
+}
+
 export interface AugmentPick { name: string; tags: string[]; score: number; reasons: string[]; pick: boolean; }
 export interface AugmentTag { tag: string; label: string; }
 export interface AugmentsMeta { tags: AugmentTag[]; catalog: { name: string; tags: string[] }[]; }
@@ -259,5 +292,9 @@ export interface AppState {
   gameMode: string | null; queueId: number | null;
   mode: Mode | null; modeConfirmed: boolean; me: Champ | null; allies: Champ[]; enemies: Champ[];
   bench: Champ[]; benchRanking: BenchPick[]; augments: AugmentPick[]; timeline: GameTimeline;
+  /** Segundos de partida, o null fuera de partida. Es el ancla de los relojes de invocador:
+   *  el estado no se reenvía cada segundo, así que la UI extrapola desde aquí. */
+  gameTime: number | null;
+  summoners: SpellBoardState;
   recommendation: Recommendation | null; message: string; updatedAt: number;
 }

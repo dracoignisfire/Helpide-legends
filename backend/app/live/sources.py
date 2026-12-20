@@ -214,19 +214,30 @@ class PushSource:
         return None
 
 
-def _demo(riot_id: str, key: str, team: str) -> dict:
+def _spell(key: str) -> dict:
+    """Como publica el Live Client un hechizo: el nombre crudo trae la clave y no es traducible."""
+    return {"displayName": key, "rawDisplayName": f"GeneratedTip_SummonerSpell_{key}_DisplayName",
+            "rawDescription": f"GeneratedTip_SummonerSpell_{key}_Description"}
+
+
+def _demo(riot_id: str, key: str, team: str, spells: tuple[str, str] = ("SummonerFlash", "SummonerSnowball")) -> dict:
     return {"riotId": riot_id, "summonerName": riot_id, "championName": key,
-            "rawChampionName": f"game_character_displayname_{key}", "team": team, "items": []}
+            "rawChampionName": f"game_character_displayname_{key}", "team": team, "items": [],
+            "summonerSpells": {"summonerSpellOne": _spell(spells[0]),
+                               "summonerSpellTwo": _spell(spells[1])}}
 
 
 DEMO_LIVE = {
     "activePlayerName": "Tu#DEMO",
     "gameData": {"gameMode": "ARAM", "mapNumber": 12, "gameTime": 30.0},
     "allPlayers": [
-        _demo("Tu#DEMO", "Sett", "ORDER"), _demo("A1#A", "Lux", "ORDER"), _demo("A2#A", "Sona", "ORDER"),
+        _demo("Tu#DEMO", "Sett", "ORDER"), _demo("A1#A", "Lux", "ORDER"),
+        _demo("A2#A", "Sona", "ORDER", ("SummonerHeal", "SummonerSnowball")),
         _demo("A3#A", "Ezreal", "ORDER"), _demo("A4#A", "Ziggs", "ORDER"),
-        _demo("R1#B", "Soraka", "CHAOS"), _demo("R2#B", "Darius", "CHAOS"), _demo("R3#B", "Malphite", "CHAOS"),
-        _demo("R4#B", "Brand", "CHAOS"), _demo("R5#B", "Caitlyn", "CHAOS"),
+        _demo("R1#B", "Soraka", "CHAOS", ("SummonerBarrier", "SummonerSnowball")),
+        _demo("R2#B", "Darius", "CHAOS"), _demo("R3#B", "Malphite", "CHAOS"),
+        _demo("R4#B", "Brand", "CHAOS", ("SummonerDot", "SummonerSnowball")),
+        _demo("R5#B", "Caitlyn", "CHAOS", ("SummonerHeal", "SummonerFlash")),
     ],
 }
 

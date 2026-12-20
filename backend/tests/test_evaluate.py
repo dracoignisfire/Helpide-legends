@@ -65,7 +65,8 @@ def test_las_botas_se_comparan_contra_botas(static):
     s = _sit(static)
     ctx = s.context()
     out = evaluate_item(ctx, static.items[20], [], candidates(ctx))  # Berserker's Greaves
-    assert out["pool"] == 3  # las tres botas del fixture, no el pool completo
+    botas = sum(1 for i in static.items.values() if i.is_boots)
+    assert out["pool"] == botas  # las botas del fixture, no el pool completo
     assert "entre las botas" in out["label"] or out["verdict"] == "ok"
 
 
@@ -131,7 +132,8 @@ def test_una_pieza_que_no_lleva_a_nada_recomendado(static):
 
 def test_una_pieza_de_botas_se_juzga_contra_botas(static):
     out = evaluate_parts(_sit(static), static.refs[1001])
-    assert [b["pool"] for b in out["buildsInto"]] == [3]  # las botas del fixture, no el pool
+    botas = sum(1 for i in static.items.values() if i.is_boots)
+    assert [b["pool"] for b in out["buildsInto"]] == [botas]  # las botas, no el pool entero
 
 
 def test_busca_piezas_por_pedazo_del_nombre(static):

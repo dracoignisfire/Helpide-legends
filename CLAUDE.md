@@ -1,14 +1,17 @@
 # CLAUDE.md — Helpide Legends
 
 ## Qué es
-App local (Docker) con DOS vistas, que se eligen en el menú de la barra superior (la vista va en
-el hash de la URL: `#builds` / `#analisis`; no hay router, son dos):
+App local (Docker) con TRES vistas, que se eligen en el menú de la barra superior (la vista va en
+el hash de la URL: `#builds` / `#invocadores` / `#analisis`; no hay router, son tres):
 
 1. **Builds** (`#builds`): lee la partida en vivo y recomienda la build para contrarrestar al
    equipo enemigo según el objetivo del jugador, uno de cinco (ver MODES en engine/scoring.py):
    **Tanquear** (`tank`), **Luchar** (`bruiser`), **DPS** (`dps`), **Reventar** (`burst`) y
    **Antitanque** (`antitank`).
-2. **Análisis de partidas** (`#analisis`): con la partida ya terminada, POR QUÉ se ganó o se
+2. **Invocadores** (`#invocadores`): el reloj de los hechizos de invocador de los diez jugadores.
+   Va aparte porque no se lee, se vigila: en la pantalla de la build no habría dónde mirarlo.
+   Ver engine/summoners.py para el reparto exacto entre lo que sale de la API y lo que no.
+3. **Análisis de partidas** (`#analisis`): con la partida ya terminada, POR QUÉ se ganó o se
    perdió. Cruza el marcador final del cliente con el histórico de compras y con el MISMO motor
    de la build, puntuando los ítems finales contra los ítems finales del rival.
 
@@ -33,14 +36,21 @@ Lo que cambia con el mapa, y SOLO eso:
   `assignedPosition` en selección de campeón y de `position` en el Live Client. De momento ajusta
   el objetivo sugerido (`_BY_ROLE`: soporte -> tanquear, tirador -> DPS).
 
-Lo que la app NO sabe de la Grieta, y por eso lo avisa en pantalla: runas, hechizos de invocador,
+Lo que la app NO mete en la build de la Grieta, y por eso lo avisa en pantalla: runas, hechizos de
+invocador (su reloj sí existe, en `#invocadores`, pero no cambia qué ítem se recomienda),
 objetivos (dragón/barón), fase de líneas y farmeo. Y los priors salen de partidas de ARAM hasta
 que el crawler junte muestra de Grieta (ya pide esas colas, ver `db.WANTED_QUEUES`).
 
 ## Reglas no negociables
 1. Solo lectura: GET a la LCU (credenciales del lockfile) y a la Live Client Data API (puerto 2999).
    Nada de POST/PATCH al cliente, leer memoria, inyectar, capturar pantalla o paquetes (Vanguard + políticas de Riot).
-2. Solo información visible para el jugador (marcador, selección de campeón). Nada de cooldowns ni timers enemigos.
+2. Solo información visible para el jugador (marcador, selección de campeón). Nada de LEER del
+   juego el estado de habilidades o hechizos de nadie: ninguna API lo publica (el puerto 2999 da
+   marcador, ítems y eventos, no cooldowns) y sacarlo exigiría justo lo que prohíbe la regla 1.
+   El reloj de `#invocadores` no es una excepción a esto: la app no averigua cuándo lanzó nadie
+   nada, lo marca el jugador con un clic cuando lo VE, igual que los aumentos de Mayhem (regla 4),
+   y lo único que la app pone es la cuenta atrás con el tiempo de la ficha del parche. Si algún
+   día una API publicara el estado de los hechizos enemigos, no se usa sin revisar esta regla.
 3. Sin overlays ni ventanas sobre el juego. Sin apuestas. Uso personal.
 4. Aumentos de Mayhem: sin API oficial → solo entrada manual.
 5. El motor de reglas decide los ítems; el LLM (opcional) solo explica.
@@ -56,6 +66,12 @@ que el crawler junte muestra de Grieta (ya pide esas colas, ver `db.WANTED_QUEUE
   como componente. Los `refs` traen `effects` (mismo texto y mismos overrides que `items`) porque
   hay componentes que YA dan el efecto que importa: el Orbe del Olvido reduce curación a 1600.
   Stats/efectos se parsean del texto en_US.
+  `summoners` = los hechizos de invocador con su tiempo de recarga y en qué modos se juega cada
+  uno (`modes`): Marca solo existe en ARAM y Teleportación/Castigo solo en la Grieta. Si un modo
+  le cambia el tiempo a un hechizo, Riot publica OTRO con otro id (SummonerHeal_Jade dura 300 y
+  el normal 240), así que ARAM usando los mismos ids se lee como "mismo tiempo". `spell_of()` lo
+  encuentra venga como venga (id numérico, clave, el nombre crudo del Live Client o el traducido)
+  y entre dos con el mismo nombre gana el de id más bajo, que es el de siempre.
 - backend/app/kit.py — habilidades del campeón desde Meraki → ChampionKit: ratios (% AP, % bonus AD,
   % de vida del objetivo…), tipo de daño y cooldown de cada habilidad. NO hay ratios escritos a
   mano: si Riot cambia un escalado, el número cambia al bajar el parche. Sin Meraki el kit queda
@@ -137,6 +153,17 @@ que el crawler junte muestra de Grieta (ya pide esas colas, ver `db.WANTED_QUEUE
   qué tiene cada uno AHORA, así que el hub observa a ~1 Hz y anota la primera vez que ve cada
   ítem. Lleva CONTEO por ítem, no un set: un jugador puede llevar dos componentes iguales y puede
   recomprar uno tras combinarlo. Se indexa por `pid` (riotId), nunca por campeón.
+- backend/app/engine/summoners.py — el reloj de los hechizos de invocador. El reparto importa:
+  QUIÉN lleva qué lo publica el cliente (`summonerSpells` del Live Client en partida,
+  `spell1Id`/`spell2Id` de la LCU en selección de campeón; se parsea en match.py y viaja en
+  `Player.spells`); CUÁNTO dura sale de la ficha de Data Dragon menos la aceleración que la app
+  puede VER (las Botas de Lucidez dan 10 y el Live Client ya dice que las compró; el número se
+  lee del texto del ítem, nunca por id); CUÁNDO lo lanzó no lo dice ninguna API y lo marca el
+  jugador. El lanzamiento se guarda en tiempo de PARTIDA, no en hora de reloj: así recargar la
+  página, mirarla en el celular o reiniciar el backend no descuadra los tiempos. Se borra al
+  salir de la partida y cuando el reloj retrocede, con la misma regla que el histórico de compras.
+  Perspicacia Cósmica (+18) no se puede ver de los demás —no es runa principal— así que es una
+  casilla que marca el jugador; el 18 sale de runesReforged.json, no escrito a mano.
 - backend/app/postgame.py — el marcador FINAL de una partida (`PostGame`/`Line`/`Totals`): bajas,
   oro, daño hecho y recibido, curación, control e ítems finales de los diez. Se guarda crudo y el
   análisis se calcula AL LEER, no al guardar: así una mejora del motor también mejora el resumen
@@ -166,9 +193,16 @@ que el crawler junte muestra de Grieta (ya pide esas colas, ver `db.WANTED_QUEUE
   mismo de Match-V5; sin LCU se sintetiza con la hora. El win/loss lo completa el historial del
   propio cliente (`/lol-match-history/...`), consultado fuera de partida cada 30 s.
 - backend/data/*.json — overrides editables + catálogo de aumentos (reiniciar backend tras editarlos).
+  `summoner_overrides.json` guarda lo único del reloj de invocadores que no sale de ninguna API:
+  la aceleración que regala el propio mapa. Por defecto 0 en los dos (ver el `_fuente` del
+  archivo: los ids y los tiempos de ARAM son los mismos que los de la Grieta).
 - frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
-  App.tsx es solo el armazón: la barra, el menú de las dos vistas y el estado en vivo. La vista de
-  builds vive en `BuildsView` (mismo App.tsx) y la de análisis en src/analysis.tsx.
+  App.tsx es solo el armazón: la barra, el menú de las tres vistas y el estado en vivo. La vista de
+  builds vive en `BuildsView` (mismo App.tsx), la de invocadores en src/summoners.tsx y la de
+  análisis en src/analysis.tsx.
+  El estado NO se reenvía cada segundo (solo cuando algo cambia), así que los relojes de
+  invocador extrapolan: `state.gameTime` + lo que ha pasado desde que llegó ese mensaje
+  (`receivedAt`, hora de ESTE aparato, porque el celular no tiene por qué coincidir con el PC).
   El histórico de compras solo lista partidas guardadas en la vista de análisis
   (`<TimelinePanel saved={false}>` en builds): las guardadas se miran donde además se explican.
   styles.css define los tokens (color, radio, sombra) en :root: el color va ahí, no suelto
@@ -258,6 +292,10 @@ score = w_off·ofensiva + w_def·defensa + residual + counters + prior
 - curl http://localhost:8000/api/games/<id>/analysis
   (por qué se ganó o se perdió. Responde 200 con `supported: false` y el motivo cuando no se
   puede analizar: eso es una etiqueta para la UI, no un error)
+- curl -X POST http://localhost:8000/api/summoners/cast -H 'Content-Type: application/json' -d '{"pid":"Alguien#LAN","spell":"destello","ago":3}'
+  (arranca el reloj de un hechizo: lo viste lanzarse hace 3 s. `/ready` lo borra, `/insight`
+  marca la runa y DELETE /api/summoners borra todo. Solo acepta jugadores de la partida en curso
+  y hechizos que el cliente dice que llevan: la UI no puede inventarse una fila)
 - curl -X POST http://localhost:8000/api/evaluate -H 'Content-Type: application/json' -d '{"item":"rabadon"}'
   (veredicto antes de comprar; nombre parcial y sin tildes. `mode` opcional para preguntar por el
   otro objetivo. Varios calces → kind "choices". Una pieza de receta ("orbe del olvido") → kind
@@ -296,6 +334,9 @@ score = w_off·ofensiva + w_def·defensa + residual + counters + prior
   994403) marcadas como comprables en el mapa 12: se filtran por MODE_VARIANT_ID (ids de 6 cifras).
 - Guardian Angel trae maps["12"] = false: no hay ítem con `revive` en ARAM, pero sí en la Grieta.
   Está en el catálogo marcado `maps={"rift"}` y es el motor quien lo deja fuera de un ARAM.
+- El reloj de invocadores no sabe si el hechizo se lanzó de verdad: lo que cuenta es lo que el
+  jugador marcó. Tampoco ve las runas de los demás (Perspicacia Cósmica se marca a mano) ni los
+  aumentos de Mayhem que pudieran tocar los hechizos.
 - Lo que el modelo de daño NO sabe, y por eso no se presume en los textos: si aciertas las
   habilidades, el maná durante la pelea, los escudos de aliados, los aumentos de Mayhem y los
   efectos con texto propio (esos los puntúa EFFECT_COUNTERS). Los ratios se leen al rango máximo,

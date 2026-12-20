@@ -1,9 +1,11 @@
 # Helpide Legends
 
-Dos cosas, en dos vistas:
+Tres cosas, en tres vistas:
 
 - **Builds**: qué comprar en la partida en curso, contra el equipo enemigo real, según cuál de los
   cinco objetivos elijas (Tanquear, Luchar, DPS, Reventar, Antitanque).
+- **Invocadores**: el reloj de los hechizos de invocador de los diez, para saber si el rival tiene
+  Destello.
 - **Análisis de partidas**: una vez terminada, por qué se ganó o se perdió, cruzando el marcador
   final del cliente con lo que compró cada uno y con el mismo motor que recomienda la build.
 
@@ -13,8 +15,9 @@ tiene el Ángel Guardián y las botas de nivel 3; ARAM no), los ajustes que Riot
 ARAM, y cuánto dura una partida.
 
 **Qué esperar en Grieta, con honestidad**: el motor mide ítems contra el equipo rival, y eso
-funciona igual en los dos mapas. Lo que no sabe son las runas, los hechizos de invocador, los
-objetivos y la fase de líneas; y los priors (lo que la gente compra de verdad) salen de partidas
+funciona igual en los dos mapas. Lo que no entra en la recomendación de ítems son las runas, los
+hechizos de invocador (su reloj sí está, en la vista de Invocadores), los objetivos y la fase de
+líneas; y los priors (lo que la gente compra de verdad) salen de partidas
 de ARAM hasta que el crawler junte muestra de Grieta. Toma en cuenta tu rol para sugerirte el
 objetivo, pero todavía no para condicionar los ítems.
 
@@ -82,6 +85,27 @@ proyecto (ver `docs/naming.md`).
 - **Aumentos de Mayhem**: Riot no los publica por API, así que el panel te deja escribir los 3 que te
   ofrecen y marcar qué hacen; los rankea con las mismas reglas. Si anotas el aumento en
   `backend/data/mayhem_augments.json` ya no tienes que marcar sus etiquetas otra vez.
+
+## Qué ves en Invocadores
+Los diez jugadores (los enemigos primero, que son los que hay que vigilar), cada uno con sus dos
+hechizos y lo que les queda. **Clic en el hechizo cuando lo veas lanzarse** y empieza la cuenta;
+si lo marcaste tarde, `−5s`/`+5s` cuadran el reloj sin volver a empezar, y `✕` lo borra.
+
+El reparto es importante, y la vista lo dice en pantalla:
+
+- **Quién lleva qué** lo publica el cliente: en partida los lee del Live Client y en selección de
+  campeón ya sabe los de tu equipo.
+- **Cuánto dura cada uno** sale de la ficha del parche, menos la aceleración que la app te puede
+  ver: si alguien compra las Botas Jonias de la Lucidez (+10), su Destello pasa de 300 a 273 s
+  solo, porque el cliente ya dice qué lleva puesto. El tiempo del que parte se ve pasando el ratón
+  por encima. Perspicacia Cósmica (+18) **no** se puede ver de los demás, así que es una casilla
+  que marcas tú si la deduces.
+- **Cuándo lo lanzó no lo dice ninguna API**, ni de los enemigos ni de los tuyos. Eso lo pones tú
+  con un clic al verlo: la app no averigua nada que no hayas visto, solo lleva la cuenta.
+
+Los tiempos se guardan en el reloj de la PARTIDA, no en el del computador: puedes recargar la
+página, abrirla en el celular o reiniciar el backend sin perderlos ni descuadrarlos. Al terminar
+la partida se borran solos.
 
 ## Qué ves en Análisis de partidas
 Una lista de tus últimas partidas y, para cada una, por qué se decidió:

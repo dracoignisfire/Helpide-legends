@@ -1,7 +1,7 @@
 import pytest
 
 from app.kit import Ability, ChampionKit
-from app.static_data import Champion, Item, ItemRef, StaticData
+from app.static_data import Champion, Item, ItemRef, Rune, StaticData, SummonerSpell
 
 # Un campeon promedio de verdad (nivel 1 + lo que sube por nivel), para que el modelo de dano
 # tenga numeros reales con los que multiplicar. Es el mismo para todos a proposito: asi lo que
@@ -32,9 +32,29 @@ def _champ(key, num, tags, attack, magic, roles=(), adaptive="", kit=None):
                     kit=kit or ChampionKit())
 
 
-def _item(iid, name, stats, effects=(), boots=False, gold=3000, components=()):
+def _item(iid, name, stats, effects=(), boots=False, gold=3000, components=(), spell_haste=0.0):
     return Item(id=iid, name=name, name_en=name, gold=gold, tags=[], stats=stats,
-                effects=set(effects), is_boots=boots, image="", components=tuple(components))
+                effects=set(effects), is_boots=boots, image="", components=tuple(components),
+                summoner_haste=spell_haste)
+
+
+def _spell(key, num, name, cooldown, modes=("ARAM", "CLASSIC", "KIWI")):
+    return SummonerSpell(key=key, num_id=num, name=name, cooldown=cooldown, image="",
+                         modes=frozenset(modes))
+
+
+# Los hechizos que importan en los dos mapas, con los tiempos reales del parche. "Marca" solo
+# existe en ARAM y "Teleportacion" solo en la Grieta: el mapa decide quien puede llevar que.
+SPELLS = [
+    _spell("SummonerFlash", 4, "Destello", 300.0),
+    _spell("SummonerHeal", 7, "Curación", 240.0),
+    _spell("SummonerDot", 14, "Ignición", 180.0),
+    _spell("SummonerSnowball", 32, "Marca", 80.0, ("ARAM", "KIWI")),
+    _spell("SummonerTeleport", 12, "Teleportación", 300.0, ("CLASSIC",)),
+    # Una copia de otro modo con el mismo nombre: el buscador por nombre tiene que preferir el de
+    # siempre (id 4), no esta.
+    _spell("SummonerFlash_Jade", 74, "Destello", 300.0, ("JADE",)),
+]
 
 
 # Componentes y consumibles: no son candidatos para el motor, pero sí hay que poder mostrarlos.
@@ -57,7 +77,8 @@ COMPONENTS = [
 def _refs(items):
     refs = {
         i.id: ItemRef(id=i.id, name=i.name, name_en=i.name_en, gold=i.gold, image=i.image,
-                      components=i.components, is_final=True, effects=frozenset(i.effects))
+                      components=i.components, is_final=True, effects=frozenset(i.effects),
+                      summoner_haste=i.summoner_haste)
         for i in items
     }
     refs.update({c.id: c for c in COMPONENTS})
@@ -98,7 +119,12 @@ def static() -> StaticData:
               components=(1001,)),
         _item(21, "Plated Steelcaps", {"armor": 25, "ms": 45}, ["anti_aa"], boots=True, gold=1100),
         _item(22, "Mercury's Treads", {"mr": 25, "tenacity": 30, "ms": 45}, boots=True, gold=1100),
+        # Lo unico que la app puede VER que acorta un hechizo de invocador.
+        _item(23, "Ionian Boots of Lucidity", {"ah": 10, "ms": 45}, boots=True, gold=1100,
+              spell_haste=10.0),
     ]
     return StaticData(version="test", champions={c.key: c for c in champs},
                       items={i.id: i for i in items}, refs=_refs(items),
-                      champ_overrides={"heavy_healing": ["Soraka", "Aatrox"], "heavy_shields": []})
+                      champ_overrides={"heavy_healing": ["Soraka", "Aatrox"], "heavy_shields": []},
+                      summoners={s.key: s for s in SPELLS},
+                      insight=Rune(key="CosmicInsight", name="Perspicacia Cósmica", haste=18.0))

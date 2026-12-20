@@ -34,6 +34,7 @@ from .scoring import (
     situational,
     weights_for,
 )
+from .summoners import SpellBoard, board_out
 from .synergy import actionable_gaps, explain, kit_summary
 from .timeline import Timeline, player_name
 
@@ -407,7 +408,8 @@ def timeline_out(static: StaticData, timeline: Timeline | None) -> dict:
 
 def build_state(match: Match, static: StaticData, mode: str | None,
                 augments: list[augments_engine.Offered] | None = None,
-                priors: Priors | None = None, timeline: Timeline | None = None) -> dict:
+                priors: Priors | None = None, timeline: Timeline | None = None,
+                board: SpellBoard | None = None) -> dict:
     state: dict = {
         # El catalogo de objetivos sale del motor, no de la UI: si se agrega uno, aparece solo.
         "modes": [{"id": key, "label": spec.label, "icon": spec.icon, "hint": spec.hint}
@@ -418,6 +420,10 @@ def build_state(match: Match, static: StaticData, mode: str | None,
         "gameMode": match.game_mode, "queueId": match.queue_id, "mode": mode,
         "modeConfirmed": mode is not None, "me": None, "allies": [], "enemies": [], "bench": [],
         "benchRanking": [], "augments": [], "timeline": timeline_out(static, timeline),
+        # El reloj de la partida va aparte de `recommendation` porque la UI lo necesita en todas
+        # las vistas y en todas las fases: es el ancla de los relojes de invocador.
+        "gameTime": round(match.game_time, 1) if match.phase == "in_game" else None,
+        "summoners": board_out(static, match, board),
         "recommendation": None, "message": "", "updatedAt": time.time(),
     }
     if match.phase == "waiting":
@@ -438,9 +444,10 @@ def build_state(match: Match, static: StaticData, mode: str | None,
         notes.append(f"No reconozco este modo ({match.game_mode or 'desconocido'}): las "
                      f"sugerencias asumen reglas de {MAP_LABELS[match.map_key]}.")
     if match.is_rift:
-        notes.append("Grieta del Invocador: el motor mide ítems contra el equipo rival, pero no "
-                     "sabe de runas, hechizos, objetivos ni fase de líneas. Los priors salen de "
-                     "partidas de ARAM hasta que el crawler junte muestra de Grieta.")
+        notes.append("Grieta del Invocador: el motor mide ítems contra el equipo rival, pero la "
+                     "build no tiene en cuenta runas, hechizos de invocador (su reloj está en "
+                     "Invocadores), objetivos ni fase de líneas. Los priors salen de partidas de "
+                     "ARAM hasta que el crawler junte muestra de Grieta.")
     if match.phase == "champ_select":
         notes.append("Los enemigos se conocen al cargar: por ahora es una build base según tu equipo.")
     state["message"] = " ".join(notes)

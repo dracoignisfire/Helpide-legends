@@ -40,6 +40,9 @@ class Player:
     pid: str = ""
     # Rol asignado: solo existe en la Grieta ("top", "jungla", "medio", "tirador", "soporte").
     role: str = ""
+    # Sus dos hechizos de invocador, con la clave de Data Dragon ("SummonerFlash"). Vacio
+    # mientras el cliente no los publique (los enemigos en seleccion de campeon de ARAM).
+    spells: tuple[str, ...] = ()
 
 
 @dataclass
@@ -87,13 +90,36 @@ class Match:
                 tuple(self.allies), tuple(self.enemies), tuple(self.bench))
 
 
+def _spells(raw: Any, static: StaticData) -> tuple[str, ...]:
+    """Los hechizos de invocador del Live Client, en claves de Data Dragon.
+
+    Llegan como {"summonerSpellOne": {...}, "summonerSpellTwo": {...}} y de cada uno interesa
+    `rawDisplayName` ("GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"), que trae la clave
+    dentro y no depende del idioma; `displayName` queda de respaldo.
+    """
+    if not isinstance(raw, dict):
+        return ()
+    out = []
+    for slot in ("summonerSpellOne", "summonerSpellTwo"):
+        datos = raw.get(slot)
+        if not isinstance(datos, dict):
+            continue
+        sp = (static.spell_of(datos.get("rawDisplayName"))
+              or static.spell_of(datos.get("rawDescription"))
+              or static.spell_of(datos.get("displayName")))
+        if sp is not None:
+            out.append(sp.key)
+    return tuple(out)
+
+
 def _player(p: dict, static: StaticData) -> Player:
     key = static.champion_key(p.get("rawChampionName")) or static.champion_key(p.get("championName"))
     items = tuple(int(i["itemID"]) for i in (p.get("items") or []) if isinstance(i, dict) and i.get("itemID"))
     pid = str(p.get("riotId") or p.get("summonerName") or "")
     # El Live Client publica `position` en la Grieta y una cadena vacia en ARAM.
     return Player(key or str(p.get("championName") or "?"), items, pid,
-                  role_of(p.get("position") or p.get("teamPosition")))
+                  role_of(p.get("position") or p.get("teamPosition")),
+                  _spells(p.get("summonerSpells"), static))
 
 
 def _from_live(raw: RawSnapshot, live: dict, players: list, static: StaticData) -> Match:
@@ -128,14 +154,27 @@ def _from_champ_select(raw: RawSnapshot, cs: dict, static: StaticData) -> Match:
         except (TypeError, ValueError):
             return None
 
+    def spells(m: dict) -> tuple[str, ...]:
+        """spell1Id/spell2Id de la seleccion de campeon: enteros, no nombres."""
+        out = []
+        for campo in ("spell1Id", "spell2Id"):
+            try:
+                sp = static.spell_of(int(m.get(campo) or 0))
+            except (TypeError, ValueError):
+                sp = None
+            if sp is not None:
+                out.append(sp.key)
+        return tuple(out)
+
     me_key = key((me_raw or {}).get("championId"))
-    allies = [Player(k, role=role_of(m.get("assignedPosition")))
+    allies = [Player(k, role=role_of(m.get("assignedPosition")), spells=spells(m))
               for m in team if m is not me_raw and (k := key(m.get("championId")))]
     bench_raw = cs.get("benchChampions") or [{"championId": c} for c in (cs.get("benchChampionIds") or [])]
     bench = [k for b in bench_raw if isinstance(b, dict) and (k := key(b.get("championId")))]
     return Match(phase="champ_select", game_mode=raw.lcu_game_mode, queue_id=raw.lcu_queue_id,
                  map_id=raw.lcu_map_id,
-                 me=Player(me_key, role=role_of((me_raw or {}).get("assignedPosition")))
+                 me=Player(me_key, role=role_of((me_raw or {}).get("assignedPosition")),
+                           spells=spells(me_raw or {}))
                  if me_key else None,
                  allies=allies, bench=bench)
 

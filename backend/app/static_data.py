@@ -51,6 +51,14 @@ STAT_ALIASES: dict[str, str] = {
     "tenacity": "tenacity", "move speed": "ms", "movement speed": "ms", "mana": "mana",
     "base health regen": "hp_regen", "base mana regen": "mana_regen",
 }
+# "Gain 10 Summoner Spell Haste" va FUERA del bloque <stats>, asi que `parse_stats` no lo ve:
+# para el reloj de los hechizos es justo el dato que importa (las Botas de Lucidez bajan el
+# Destello de 300 a 273 s). Se lee del texto en_US como todo lo demas, nunca por id de item.
+_SPELL_HASTE_RX = re.compile(r"(\d+)\s*Summoner Spell Haste", re.I)
+# La unica runa que cambia el reloj. Se busca por `key` (no por nombre: el nombre esta traducido)
+# y el numero sale de su propio texto en ingles, para no escribir un 18 a mano que Riot cambie.
+INSIGHT_KEY = "CosmicInsight"
+_INSIGHT_RX = re.compile(r"<attention>\s*(\d+)\s*</attention>\s*Summoner Spell Haste", re.I)
 _STATS_BLOCK = re.compile(r"<stats>(.*?)</stats>", re.S | re.I)
 _STAT_LINE = re.compile(r"<attention>\s*([\d.]+)\s*(%?)\s*</attention>\s*([^<]+)", re.I)
 _TAG = re.compile(r"<[^>]+>")
@@ -96,6 +104,32 @@ def _norm(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", "".join(c for c in plano if not unicodedata.combining(c)))
 
 
+@dataclass(frozen=True)
+class SummonerSpell:
+    """Un hechizo de invocador de Data Dragon: lo que hace falta para contarle el tiempo.
+
+    `cooldown` es el de la ficha, que es el de la Grieta. Si un modo le cambia el tiempo, Riot
+    publica OTRO hechizo con otro id (SummonerHeal_Jade dura 300 y el normal 240): por eso ARAM,
+    que usa los mismos ids, se lee como "mismo tiempo" mientras `modes` lo incluya.
+    """
+
+    key: str          # el id de Data Dragon: "SummonerFlash"
+    num_id: int       # el id numerico que usa la seleccion de campeon: 4
+    name: str
+    cooldown: float
+    image: str
+    modes: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class Rune:
+    """Una runa que importa para el reloj. Hoy solo hay una: Perspicacia Cosmica."""
+
+    key: str
+    name: str
+    haste: float
+
+
 @dataclass
 class Champion:
     key: str
@@ -138,6 +172,9 @@ class Item:
     # pueden nombrar cualquier item que el jugador haya llevado), y quien filtra es el motor
     # cuando decide que se puede comprar AHORA.
     maps: frozenset[str] = frozenset({"aram", "rift"})
+    # Aceleracion de hechizos de invocador (Botas de Lucidez: 10). No entra en el score de la
+    # build: no hay modelo de lo que vale un Destello. Lo usa el reloj de invocadores.
+    summoner_haste: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -160,6 +197,7 @@ class ItemRef:
     is_consumable: bool = False
     effects: frozenset[str] = frozenset()
     maps: frozenset[str] = frozenset({"aram", "rift"})
+    summoner_haste: float = 0.0
 
 
 @dataclass
@@ -171,6 +209,9 @@ class StaticData:
     core_builds: dict[str, list[str]] = field(default_factory=dict)
     mayhem_augments: dict[str, Any] = field(default_factory=dict)
     refs: dict[int, ItemRef] = field(default_factory=dict)
+    summoners: dict[str, SummonerSpell] = field(default_factory=dict)
+    insight: Rune | None = None
+    summoner_overrides: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.by_num_id = {c.num_id: c for c in self.champions.values()}
@@ -185,11 +226,53 @@ class StaticData:
             self._item_by_name.setdefault(_norm(it.name), it.id)
         # Por id ascendente a proposito: las copias de otros modos (ids de 6 cifras, ver
         # MODE_VARIANT_ID) comparten nombre con el item base, y el base tiene que ganar.
+        # Por id ascendente tambien: hay tres "Destello" (el normal, el de Jade y el de Arena) y
+        # el que se nombra cuando solo se tiene el nombre tiene que ser el de siempre.
+        self._spell_by_num: dict[int, SummonerSpell] = {}
+        self._spell_by_name: dict[str, str] = {}
+        for sp in sorted(self.summoners.values(), key=lambda x: x.num_id):
+            self._spell_by_num.setdefault(sp.num_id, sp)
+            self._spell_by_name.setdefault(_norm(sp.name), sp.key)
+            self._spell_by_name.setdefault(_norm(sp.key), sp.key)
         self._ref_by_name: dict[str, int] = {}
         for ref in sorted(self.refs.values(), key=lambda r: r.id):
             for name in (ref.name, ref.name_en):
                 if name:
                     self._ref_by_name.setdefault(_norm(name), ref.id)
+
+    def spell_of(self, value: Any) -> SummonerSpell | None:
+        """El hechizo de invocador venga como venga: id numerico, clave o nombre.
+
+        La seleccion de campeon manda `spell1Id` (un entero), el Live Client manda
+        "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName" y, si no hubiera nada de eso,
+        queda el nombre traducido. Es el unico sitio que conoce los tres formatos.
+        """
+        if value is None or value == "":
+            return None
+        if isinstance(value, int):
+            return self._spell_by_num.get(value)
+        text = str(value)
+        if text in self.summoners:
+            return self.summoners[text]
+        # El nombre crudo del Live Client trae la clave dentro: ...SummonerSpell_SummonerFlash_...
+        for parte in text.split("_"):
+            if parte in self.summoners:
+                return self.summoners[parte]
+        clave = self._spell_by_name.get(_norm(text))
+        return self.summoners.get(clave) if clave else None
+
+    def spell_haste_of(self, item_ids: Any) -> list[tuple[str, float]]:
+        """[(nombre, aceleracion)] de los items que llevan aceleracion de hechizos de invocador.
+
+        Sale de los items que el Live Client ya publica, asi que no hay que preguntarle nada al
+        jugador: si se compra las Botas de Lucidez, el reloj se acorta solo.
+        """
+        out = []
+        for iid in item_ids:
+            ref = self.refs.get(int(iid))
+            if ref is not None and ref.summoner_haste:
+                out.append((ref.name, ref.summoner_haste))
+        return out
 
     def champion_key(self, value: Any) -> str | None:
         if value is None or value == "":
@@ -284,6 +367,63 @@ def detect_effects(description: str) -> set[str]:
     return {name for name, rx in EFFECT_PATTERNS.items() if rx.search(text)}
 
 
+def parse_spell_haste(description: str) -> float:
+    """"Gain 10 Summoner Spell Haste" -> 10.0. 0 si el item no la da."""
+    m = _SPELL_HASTE_RX.search(description)
+    return float(m.group(1)) if m else 0.0
+
+
+def build_summoners(version: str, en: dict, loc: dict | None) -> dict[str, SummonerSpell]:
+    """Los hechizos de invocador del parche, con su tiempo de recarga.
+
+    Se quedan TODOS, incluidos los de otros modos: `modes` dice en cual se juega cada uno y asi
+    un hechizo de un modo que la app no entiende se puede seguir nombrando en vez de desaparecer.
+    """
+    data_loc = (loc or {}).get("data") or {}
+    out: dict[str, SummonerSpell] = {}
+    for key, sp in (en.get("data") or {}).items():
+        try:
+            num = int(sp.get("key"))
+        except (TypeError, ValueError):
+            continue
+        tiempos = sp.get("cooldown") or []
+        img = (sp.get("image") or {}).get("full") or f"{key}.png"
+        out[key] = SummonerSpell(
+            key=key, num_id=num,
+            name=(data_loc.get(key) or sp).get("name") or key,
+            cooldown=float(tiempos[0]) if tiempos else 0.0,
+            image=f"{DDRAGON}/cdn/{version}/img/spell/{img}",
+            modes=frozenset(str(m) for m in (sp.get("modes") or [])),
+        )
+    return out
+
+
+def build_insight(en: list | dict, loc: list | dict | None) -> Rune | None:
+    """Perspicacia Cosmica, con su numero sacado del texto en ingles (hoy 18).
+
+    Devuelve None si el arbol de runas no se pudo bajar: sin el numero no se ofrece la casilla,
+    que es mejor que restar un tiempo inventado.
+    """
+    def buscar(arboles: Any) -> dict | None:
+        for arbol in arboles if isinstance(arboles, list) else []:
+            for slot in (arbol.get("slots") or []) if isinstance(arbol, dict) else []:
+                for runa in slot.get("runes") or []:
+                    if isinstance(runa, dict) and runa.get("key") == INSIGHT_KEY:
+                        return runa
+        return None
+
+    base = buscar(en)
+    if base is None:
+        return None
+    m = _INSIGHT_RX.search(str(base.get("shortDesc") or ""))
+    if m is None:
+        log.warning("Perspicacia Cosmica cambio de texto: no encuentro su aceleracion")
+        return None
+    traducida = buscar(loc) or base
+    return Rune(key=INSIGHT_KEY, name=str(traducida.get("name") or "Perspicacia Cosmica"),
+                haste=float(m.group(1)))
+
+
 def _has_store_upgrade(item: dict, data: dict) -> bool:
     """Si se puede comprar algo que lo mejora, en cualquiera de los dos mapas.
 
@@ -338,7 +478,7 @@ def build_items(version: str, en: dict, loc: dict | None, overrides: dict) -> di
             image=f"{DDRAGON}/cdn/{version}/img/item/{sid}.png",
             components=tuple(int(c) for c in (it.get("from") or []) if str(c).isdigit()),
             ramp=ramp, ramp_minutes=float((ov.get("ramp") or {}).get("minutes") or 10.0),
-            maps=mapas,
+            maps=mapas, summoner_haste=parse_spell_haste(desc),
         )
     return out
 
@@ -375,6 +515,7 @@ def build_refs(version: str, en: dict, loc: dict | None, overrides: dict) -> dic
             components=tuple(int(c) for c in (it.get("from") or []) if str(c).isdigit()),
             is_final=not consumable and not _has_store_upgrade(it, data_en),
             is_consumable=consumable, effects=frozenset(effects), maps=mapas,
+            summoner_haste=parse_spell_haste(it.get("description") or ""),
         )
     return out
 
@@ -482,6 +623,14 @@ async def load_static_data(cache_dir: str, locale: str, pinned_version: str = ""
                                         f"{base}/{locale}/champion.json", True)
         items_loc = await _cached_json(client, vdir / f"item_{locale}.json", f"{base}/{locale}/item.json", True)
         meraki = await _cached_json(client, vdir / "meraki_champions.json", MERAKI_CHAMPIONS, True)
+        spells_en = await _cached_json(client, vdir / "summoner_en_US.json", f"{base}/en_US/summoner.json")
+        spells_loc = await _cached_json(client, vdir / f"summoner_{locale}.json",
+                                        f"{base}/{locale}/summoner.json", True)
+        # runesReforged.json es una LISTA (un arbol por elemento), no un dict como los demas.
+        runes_en = await _cached_json(client, vdir / "runes_en_US.json",
+                                      f"{base}/en_US/runesReforged.json", True)
+        runes_loc = await _cached_json(client, vdir / f"runes_{locale}.json",
+                                       f"{base}/{locale}/runesReforged.json", True)
     item_ov = _read_json(DATA_DIR / "item_overrides.json")
     items = build_items(version, items_en, items_loc, item_ov)
     static = StaticData(
@@ -492,6 +641,9 @@ async def load_static_data(cache_dir: str, locale: str, pinned_version: str = ""
         champ_overrides=_read_json(DATA_DIR / "champion_overrides.json"),
         core_builds=_read_json(DATA_DIR / "core_builds.json"),
         mayhem_augments=_read_json(DATA_DIR / "mayhem_augments.json"),
+        summoners=build_summoners(version, spells_en, spells_loc),
+        insight=build_insight(runes_en, runes_loc),
+        summoner_overrides=_read_json(DATA_DIR / "summoner_overrides.json"),
     )
     _warn_unknown(static, item_ov, items_en)
     return static

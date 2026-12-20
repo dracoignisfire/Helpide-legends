@@ -10,6 +10,7 @@ from ..engine.augments import Offered
 from ..engine.match import Match, match_from_raw
 from ..engine.priors import Priors
 from ..engine.recommender import build_state
+from ..engine.summoners import SpellBoard
 from ..engine.timeline import Timeline
 from ..history import GameKey, History
 from ..postgame import parse_game
@@ -33,8 +34,10 @@ class Hub:
         self.augments: list[Offered] = []
         self.manual: Match | None = None
         self.timeline = Timeline()
+        self.board = SpellBoard()
         self.match = Match()
-        self.state: dict = build_state(self.match, static, None, [], priors, self.timeline)
+        self.state: dict = build_state(self.match, static, None, [], priors, self.timeline,
+                                       self.board)
         self.clients: set = set()
         self._sig: tuple | None = None
         self._phase = "waiting"
@@ -67,12 +70,21 @@ class Hub:
             nuevas_compras = self.timeline.observe(match)
             if nuevas_compras:
                 self._persist(match)
+            # Los relojes de invocador son de ESTA partida: si el tablero se reinicia hay que
+            # repintar aunque la firma sea la misma (dos ARAM seguidos con los mismos campeones).
+            reinicio = self.board.observe(match)
+            # El reloj se guarda SIEMPRE, aunque no haya que repintar: la firma no incluye
+            # `game_time`, asi que entre dos compras puede pasar un minuto sin que cambie nada, y
+            # lo que lee /api/evaluate y lo que fecha un lanzamiento de invocador es `self.match`.
+            # Dejarlo atras hacia que un Destello marcado ahora se anotara donde estuvo el reloj
+            # la ultima vez que alguien compro algo.
+            self.match = match
             sig = (match.signature(), self.mode, tuple(self.augments))
-            if sig == self._sig and not force and not nuevas_compras:
+            if sig == self._sig and not force and not nuevas_compras and not reinicio:
                 return
-            self._sig, self.match = sig, match
+            self._sig = sig
             self.state = build_state(match, self.static, self.mode, self.augments, self.priors,
-                                     self.timeline)
+                                     self.timeline, self.board)
         await self.broadcast()
 
     def _persist(self, match: Match) -> None:
@@ -126,6 +138,22 @@ class Hub:
 
     async def set_augments(self, offered: list[Offered]) -> None:
         self.augments = offered
+        await self.update(self.match, force=True)
+
+    async def set_spell(self, pid: str, spell: str, cast_at: float | None) -> None:
+        """Anota (o borra) el lanzamiento de un hechizo. `cast_at` en segundos de partida."""
+        if cast_at is None:
+            self.board.ready(pid, spell)
+        else:
+            self.board.cast(pid, spell, cast_at)
+        await self.update(self.match, force=True)
+
+    async def set_insight(self, pid: str, on: bool) -> None:
+        self.board.set_insight(pid, on)
+        await self.update(self.match, force=True)
+
+    async def clear_spells(self) -> None:
+        self.board.reset()
         await self.update(self.match, force=True)
 
     async def set_manual(self, match: Match | None) -> None:

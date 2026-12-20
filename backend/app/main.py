@@ -18,6 +18,7 @@ from .engine.match import Match, Player
 from .engine.postmortem import analyze, unsupported
 from .engine.recommender import evaluate, evaluate_parts, recipe_out, ref_out, situation
 from .engine.scoring import MODES, normalize_mode
+from .engine.summoners import pid_of, players_of
 from .history import History
 from .live.hub import Hub
 from .live.sources import PushSource, RawSnapshot, make_source
@@ -87,6 +88,20 @@ class AugmentIn(BaseModel):
 
 class AugmentsIn(BaseModel):
     offered: list[AugmentIn] = Field(default_factory=list, max_length=3)
+
+
+class SpellIn(BaseModel):
+    """Un hechizo de invocador que el jugador acaba de VER lanzar."""
+
+    pid: str = Field(min_length=1, max_length=120)
+    spell: str = Field(min_length=1, max_length=60)
+    # Segundos que pasaron desde que lo vio hasta que lo marcó: nadie pulsa en el mismo instante.
+    ago: float = Field(default=0.0, ge=0, le=900)
+
+
+class InsightIn(BaseModel):
+    pid: str = Field(min_length=1, max_length=120)
+    on: bool = True
 
 
 @app.get("/api/health")
@@ -216,6 +231,63 @@ async def set_augments(body: AugmentsIn) -> dict[str, Any]:
 @app.delete("/api/augments")
 async def clear_augments() -> dict[str, Any]:
     await hub().set_augments([])
+    return hub().state
+
+
+def _spell_key(pid: str, spell: str) -> str:
+    """Comprueba que ese jugador existe y lleva ese hechizo, y devuelve su clave.
+
+    Es lo que impide que la UI (o un curl) invente una fila: el tablero solo puede hablar de los
+    hechizos que el cliente publicó.
+    """
+    h = hub()
+    sp = h.static.spell_of(spell)
+    if sp is None:
+        raise HTTPException(404, f"No conozco ningún hechizo llamado «{spell}»")
+    for side, p in players_of(h.match):
+        if pid_of(side, p) == pid:
+            if sp.key not in p.spells:
+                raise HTTPException(404, f"Ese jugador no lleva {sp.name}")
+            return sp.key
+    raise HTTPException(404, f"No hay ningún jugador «{pid}» en la partida")
+
+
+@app.post("/api/summoners/cast")
+async def spell_cast(body: SpellIn) -> dict[str, Any]:
+    """Arranca el reloj de un hechizo: lo viste lanzarse hace `ago` segundos.
+
+    Ninguna API dice cuándo lanza nadie sus hechizos, ni los tuyos: esto es lo que el jugador
+    vio, anotado a mano, igual que los aumentos de Mayhem.
+    """
+    h = hub()
+    if h.match.phase != "in_game":
+        raise HTTPException(409, "El reloj de invocadores solo corre dentro de una partida")
+    key = _spell_key(body.pid, body.spell)
+    await h.set_spell(body.pid, key, h.match.game_time - body.ago)
+    return h.state
+
+
+@app.post("/api/summoners/ready")
+async def spell_ready(body: SpellIn) -> dict[str, Any]:
+    """Borra el reloj: estaba mal marcado, o el hechizo ya volvió."""
+    h = hub()
+    await h.set_spell(body.pid, _spell_key(body.pid, body.spell), None)
+    return h.state
+
+
+@app.post("/api/summoners/insight")
+async def spell_insight(body: InsightIn) -> dict[str, Any]:
+    """Marca que ese jugador lleva Perspicacia Cósmica (no se puede ver: se deduce)."""
+    h = hub()
+    if not any(pid_of(side, p) == body.pid for side, p in players_of(h.match)):
+        raise HTTPException(404, f"No hay ningún jugador «{body.pid}» en la partida")
+    await h.set_insight(body.pid, body.on)
+    return h.state
+
+
+@app.delete("/api/summoners")
+async def spells_clear() -> dict[str, Any]:
+    await hub().clear_spells()
     return hub().state
 
 

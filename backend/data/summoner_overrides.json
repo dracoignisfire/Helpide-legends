@@ -1,0 +1,9 @@
+{
+  "_que_es": "Lo unico del reloj de hechizos de invocador que no sale de ninguna API. Reiniciar el backend despues de editarlo.",
+  "_haste": "Aceleracion de hechizos de invocador que regala el propio mapa, por encima de la que dan runas e items. 0 = el tiempo de la ficha de Data Dragon tal cual.",
+  "_fuente": "Riot no publica los ajustes de mapa en ninguna API. La ficha de Destello dice 300 s y lista ARAM entre sus modos; cuando un modo SI cambia un tiempo, Riot publica otro hechizo con otro id (SummonerHeal_Jade dura 300 y el normal 240), asi que ARAM usando los mismos ids se lee como mismo tiempo. Si mides otra cosa en partida, ese numero va aqui: 25 de aceleracion = 20% menos de espera.",
+  "haste": {
+    "aram": 0,
+    "rift": 0
+  }
+}

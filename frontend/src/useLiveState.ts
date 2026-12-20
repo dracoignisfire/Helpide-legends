@@ -3,6 +3,10 @@ import type { AppState } from "./types";
 
 export function useLiveState() {
   const [state, setState] = useState<AppState | null>(null);
+  // Cuando llego el ultimo estado, en hora de ESTE aparato. El backend no reenvia el estado cada
+  // segundo, asi que los relojes (los hechizos de invocador) extrapolan desde aqui en vez de
+  // comparar `updatedAt` contra el reloj local, que en el celular no tiene por que coincidir.
+  const [receivedAt, setReceivedAt] = useState(() => Date.now());
   const [connected, setConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -16,7 +20,10 @@ export function useLiveState() {
       ws.onopen = () => setConnected(true);
       ws.onmessage = (ev: MessageEvent<unknown>) => {
         if (typeof ev.data !== "string") return;
-        try { setState(JSON.parse(ev.data) as AppState); } catch { /* mensaje invalido */ }
+        try {
+          setState(JSON.parse(ev.data) as AppState);
+          setReceivedAt(Date.now());
+        } catch { /* mensaje invalido */ }
       };
       ws.onclose = () => {
         setConnected(false);
@@ -36,5 +43,5 @@ export function useLiveState() {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   };
-  return { state, connected, send };
+  return { state, connected, send, receivedAt };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLiveState } from "./useLiveState";
 import { AnalysisView } from "./analysis";
+import { SummonersView } from "./summoners";
 import type { AppState, ItemPick, Mode, Recommendation } from "./types";
 import {
   AugmentPanel, BenchRanking, BuildCard, ChampList, GainChips, ItemEvaluator, ItemIcon, ItemRecipe,
@@ -13,18 +14,22 @@ const STATUS_LABEL: Record<AppState["status"], string> = {
   in_game: "En partida", manual: "Modo manual",
 };
 
-/** Las dos mitades de la app: qué comprar ahora, y qué pasó en las partidas ya jugadas.
+/** Las tres vistas: qué comprar ahora, el reloj de los hechizos de invocador, y qué pasó en las
+ *  partidas ya jugadas.
  *
  * La vista va en el hash para que se pueda compartir el enlace y para que recargar no devuelva
- * siempre a la misma pantalla. No hace falta un router: son dos. */
-type View = "builds" | "analisis";
+ * siempre a la misma pantalla. No hace falta un router: son tres. Los invocadores van aparte
+ * porque no se leen, se vigilan: en la pantalla de la build no habría dónde mirarlos. */
+type View = "builds" | "invocadores" | "analisis";
 const VIEWS: [View, string, string][] = [
   ["builds", "🧩", "Builds"],
+  ["invocadores", "⏱", "Invocadores"],
   ["analisis", "📈", "Análisis de partidas"],
 ];
 
 function viewFromHash(): View {
-  return window.location.hash.replace("#", "") === "analisis" ? "analisis" : "builds";
+  const hash = window.location.hash.replace("#", "");
+  return VIEWS.some(([id]) => id === hash) ? (hash as View) : "builds";
 }
 
 /** El reloj de la partida. Va aquí y no solo en la barra: el consejo de CUÁNDO comprar algo se
@@ -190,7 +195,7 @@ function BuildsView({ state, rec, chooseMode }: {
 }
 
 export default function App() {
-  const { state, connected, send } = useLiveState();
+  const { state, connected, send, receivedAt } = useLiveState();
   const [view, setView] = useState<View>(viewFromHash);
   const rec = state?.recommendation ?? null;
 
@@ -237,6 +242,8 @@ export default function App() {
       </header>
 
       {view === "analisis" && <AnalysisView />}
+
+      {view === "invocadores" && <SummonersView state={state} receivedAt={receivedAt} />}
 
       {view === "builds" && (
         <>
