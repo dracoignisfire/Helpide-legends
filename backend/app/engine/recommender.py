@@ -35,7 +35,7 @@ from .scoring import (
     weights_for,
 )
 from .synergy import actionable_gaps, explain, kit_summary
-from .timeline import Timeline
+from .timeline import Timeline, player_name
 
 _PROFILE_LABELS = {
     "healing": "Mucha curación", "shields": "Muchos escudos", "cc": "Mucho control",
@@ -398,6 +398,7 @@ def timeline_out(static: StaticData, timeline: Timeline | None) -> dict:
             continue  # pociones y Porogalletas no cuentan como "se armó la build"
         champ = static.champions.get(e.champion)
         eventos.append({"at": round(e.at, 1), "pid": e.pid, "side": e.side,
+                        "player": player_name(e.pid),
                         "champion": champ.name if champ else e.champion,
                         "item": {"id": ref.id, "name": ref.name, "image": ref.image,
                                  "gold": ref.gold, "isComponent": not ref.is_final}})

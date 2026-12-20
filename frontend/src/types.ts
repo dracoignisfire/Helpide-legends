@@ -157,6 +157,8 @@ export interface ItemOption extends ItemHead { nameEn: string; isBoots: boolean;
 
 export interface TimelineEvent {
   at: number; pid: string; side: "me" | "ally" | "enemy"; champion: string; item: ItemBrief;
+  /** El nombre del invocador (riotId). "" cuando el cliente no lo publicó. */
+  player: string;
 }
 export interface GameTimeline { fromStart: boolean; events: TimelineEvent[]; }
 
@@ -231,10 +233,15 @@ export type AnalysisAnswer = Analysis | NoAnalysis;
 /** Una partida guardada con su detalle, como la devuelve /api/games/{id}. */
 export interface SavedGame extends Omit<GameSummary, "purchases"> {
   myPid: string | null;
-  participants: { pid: string; champion: string; side: TimelineEvent["side"] }[];
+  participants: {
+    pid: string; champion: string; side: TimelineEvent["side"];
+    championName: string; playerName: string;
+  }[];
   purchases: {
     at: number; pid: string; champion: string; side: TimelineEvent["side"];
     item: number; itemName: string; itemImage: string; isComponent: boolean; championName: string;
+    /** Quién lo compró. "" si esa partida se guardó sin el nombre del cliente. */
+    playerName: string;
   }[];
 }
 

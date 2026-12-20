@@ -127,6 +127,38 @@ def test_describe_resuelve_nombres_y_quita_consumibles(static, tmp_path):
     h.close()
 
 
+def test_describe_trae_el_nombre_del_invocador(static, tmp_path):
+    """El pid ES el riotId cuando el Live Client lo publica: son los mismos nombres que se ven en
+    el marcador de la partida, asi que el historico puede decir quien compro que."""
+    h = History(tmp_path / "games.sqlite")
+    h.save(_key(), _timeline([(30, (1,))]),
+           [("Draco Ignisfire#LAN", "Jinx", "me"), ("El Sobas#LAN", "Soraka", "enemy")])
+    vista = h.describe("1768038749", static)
+    assert vista is not None
+    # Las compras traen el pid de quien las hizo (el del Timeline, "Yo#LAN" en este fixture)
+    assert vista["purchases"][0]["playerName"] == "Yo#LAN"
+    por_bando = {p["side"]: p for p in vista["participants"]}
+    assert por_bando["enemy"]["playerName"] == "El Sobas#LAN"
+    assert por_bando["enemy"]["championName"] == "Soraka"
+    h.close()
+
+
+def test_un_pid_sintetico_no_se_pinta_como_nombre(static, tmp_path):
+    """Sin riotId el pid se sintetiza con el bando y el campeon ("enemy:Soraka") para no perder la
+    fila. Eso no es un nombre y no se puede ensenar como si lo fuera."""
+    from app.engine.timeline import player_name
+    assert player_name("Draco Ignisfire#LAN") == "Draco Ignisfire#LAN"
+    assert player_name("enemy:Soraka") == ""
+    assert player_name("") == ""
+
+    h = History(tmp_path / "games.sqlite")
+    h.save(_key(), _timeline([(30, (1,))]), [("enemy:Soraka", "Soraka", "enemy")])
+    vista = h.describe("1768038749", static)
+    assert vista is not None
+    assert all(p["playerName"] == "" for p in vista["participants"])
+    h.close()
+
+
 def test_describe_descarta_los_items_que_no_son_de_build(static, tmp_path):
     """Un id que no esta en `refs` es un abalorio o un consumible fuera de tienda (Porogalletas):
     antes se pintaba como el numero crudo."""

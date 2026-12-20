@@ -747,16 +747,21 @@ export const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0"
 export const SIDE_LABEL: Record<TimelineEvent["side"], string> = { me: "Tú", ally: "Aliado", enemy: "Enemigo" };
 
 /** Filas normalizadas que pinta el histórico, vengan de la partida actual o de una guardada. */
-export interface Step { at: number; pid: string; side: TimelineEvent["side"]; champion: string; item: ItemBrief; }
+export interface Step {
+  at: number; pid: string; side: TimelineEvent["side"]; champion: string; item: ItemBrief;
+  /** El invocador que lo compró. "" si el cliente no publicó el nombre. */
+  player?: string;
+}
 
 const SIDE_FILTERS: ["all" | TimelineEvent["side"], string][] = [
   ["all", "Todos"], ["me", "Tú"], ["ally", "Aliados"], ["enemy", "Enemigos"],
 ];
 
 export function StepsByPlayer({ steps }: { steps: Step[] }) {
-  const porJugador = new Map<string, { champion: string; side: Step["side"]; evs: Step[] }>();
+  const porJugador = new Map<string, { champion: string; side: Step["side"]; player: string; evs: Step[] }>();
   for (const e of steps) {
-    const row = porJugador.get(e.pid) ?? { champion: e.champion, side: e.side, evs: [] };
+    const row = porJugador.get(e.pid)
+      ?? { champion: e.champion, side: e.side, player: e.player ?? "", evs: [] };
     row.evs.push(e);
     porJugador.set(e.pid, row);
   }
@@ -766,6 +771,8 @@ export function StepsByPlayer({ steps }: { steps: Step[] }) {
         <div className="tl-player" key={pid}>
           <div className="tl-head">
             <strong>{row.champion}</strong> <span className="pill">{SIDE_LABEL[row.side]}</span>
+            {/* El nombre del invocador: el mismo que se ve en el marcador de la partida. */}
+            {row.player && <span className="tl-who" title={row.player}>{row.player}</span>}
           </div>
           <ol className="tl-steps">
             {row.evs.map((e, i) => (
@@ -821,9 +828,10 @@ export function TimelinePanel({ timeline, saved: conGuardadas = true }:
   const viendoVivo = selected === "live";
   const detalle = !viendoVivo && saved?.id === selected ? saved.data : null;
   const steps: Step[] = viendoVivo
-    ? timeline.events.map((e) => ({ at: e.at, pid: e.pid, side: e.side, champion: e.champion, item: e.item }))
+    ? timeline.events.map((e) => ({ at: e.at, pid: e.pid, side: e.side, champion: e.champion,
+                                    item: e.item, player: e.player }))
     : (detalle?.purchases ?? []).map((p) => ({
-        at: p.at, pid: p.pid, side: p.side, champion: p.championName,
+        at: p.at, pid: p.pid, side: p.side, champion: p.championName, player: p.playerName,
         item: { id: p.item, name: p.itemName, image: p.itemImage, gold: 0, isComponent: p.isComponent },
       }));
   const completo = viendoVivo ? timeline.fromStart : (detalle?.fromStart ?? true);

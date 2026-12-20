@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .engine.timeline import Timeline
+from .engine.timeline import Timeline, player_name
 from .postgame import PostGame
 from .static_data import StaticData
 
@@ -224,8 +224,15 @@ class History:
                             "itemName": ref.name,
                             "itemImage": ref.image,
                             "isComponent": not ref.is_final,
-                            "championName": champ.name if champ else row["champion"]})
+                            "championName": champ.name if champ else row["champion"],
+                            "playerName": player_name(str(row["pid"]))})
         data["purchases"] = compras
+        # Los nombres de los invocadores: los trae el Live Client en el riotId y son los mismos
+        # que se ven en el marcador de la partida, asi que se pueden ensenar.
+        data["participants"] = [{**pt, "playerName": player_name(str(pt["pid"])),
+                                 "championName": (c.name if (c := static.champions.get(pt["champion"]))
+                                                  else pt["champion"])}
+                                for pt in data["participants"]]
         return data
 
     def game(self, game_id: str) -> dict | None:

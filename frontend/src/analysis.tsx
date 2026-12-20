@@ -98,7 +98,9 @@ function Scoreboard({ players }: { players: PlayerLine[] }) {
                 {p.image && <img src={p.image} alt="" width={26} height={26} />}
                 <span className="grow">
                   <strong>{p.championName}</strong>
-                  {p.archetypeLabel && <span className="muted small">{p.archetypeLabel}</span>}
+                  <span className="muted small">
+                    {p.name || p.archetypeLabel}
+                  </span>
                 </span>
               </th>
               <td className="num">{p.kills}/{p.deaths}/{p.assists}</td>
@@ -124,7 +126,7 @@ function Scoreboard({ players }: { players: PlayerLine[] }) {
 
 function AnalysisBody({ a, saved }: { a: Analysis; saved: SavedGame | null }) {
   const steps: Step[] = (saved?.purchases ?? []).map((p) => ({
-    at: p.at, pid: p.pid, side: p.side, champion: p.championName,
+    at: p.at, pid: p.pid, side: p.side, champion: p.championName, player: p.playerName,
     item: { id: p.item, name: p.itemName, image: p.itemImage, gold: 0, isComponent: p.isComponent },
   }));
   return (
@@ -294,7 +296,7 @@ export function AnalysisView() {
               <div className="card-inset">
                 <h3>Compras de esa partida</h3>
                 <StepsByPlayer steps={actual.saved.purchases.map((p) => ({
-                  at: p.at, pid: p.pid, side: p.side, champion: p.championName,
+                  at: p.at, pid: p.pid, side: p.side, champion: p.championName, player: p.playerName,
                   item: { id: p.item, name: p.itemName, image: p.itemImage, gold: 0, isComponent: p.isComponent },
                 }))} />
               </div>

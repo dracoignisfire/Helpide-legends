@@ -368,6 +368,10 @@ details.build-fold > .build { margin-top: 8px; }
 .timeline { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
 .tl-player { border: 1px solid var(--line-soft); border-radius: 10px; padding: 9px 10px; background: var(--inset); }
 .tl-head { font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.tl-who {
+  font-size: 11px; color: var(--muted); margin-left: auto; max-width: 110px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .tl-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .tl-steps li { display: flex; align-items: center; gap: 7px; font-size: 12px; }
 .tl-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; min-width: 36px; }

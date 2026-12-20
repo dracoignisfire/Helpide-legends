@@ -59,6 +59,8 @@ def test_el_historico_del_estado_omite_consumibles(static):
     out = timeline_out(static, tl)
     assert [e["item"]["name"] for e in out["events"]] == ["Kraken Slayer"]
     assert out["events"][0]["at"] == 60 and out["events"][0]["side"] == "me"
+    # Y quien lo compro, con el nombre que publica el Live Client
+    assert out["events"][0]["player"] == "Yo#LAN"
 
 
 def _ctx(static, mode="damage", confirmed=False):

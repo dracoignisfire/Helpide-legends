@@ -20,6 +20,17 @@ from .match import Match, Player
 # Si la primera observacion de la partida llega despues de esto, el historico empieza incompleto
 # (por ejemplo si se reinicio el backend a mitad de partida).
 LATE_START = 90.0
+
+
+def player_name(pid: str) -> str:
+    """El nombre del jugador a partir del pid, o "" si ese pid no es un nombre.
+
+    El pid ES el riotId cuando el Live Client lo publica ("Draco Ignisfire#LAN"), pero cuando no
+    lo hay se sintetiza uno con el bando y el campeon ("enemy:Zed") para no perder la fila. Eso
+    no es un nombre y no se puede pintar como si lo fuera, asi que el unico sitio que conoce la
+    diferencia es este.
+    """
+    return pid if "#" in pid else ""
 # Un salto hacia atras en el reloj mayor que esto significa partida nueva.
 CLOCK_REWIND = 30.0
 
