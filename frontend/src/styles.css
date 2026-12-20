@@ -467,38 +467,75 @@ table.score tr.me strong { color: var(--accent); }
 table.score .track { display: block; width: 60px; margin-top: 3px; }
 table.score .mini-items { max-width: none; justify-content: flex-start; }
 
-/* --- hechizos de invocador ---
-   Se mira de lejos y de reojo, en medio de una pelea: los numeros van grandes, tabulares (para
-   que no bailen al contar) y el estado se distingue por color antes que por texto. */
-.spell-board { grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
-.spell-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.spell-rows li {
-  border: 1px solid transparent; border-radius: 10px; background: var(--inset); padding: 6px 7px;
+/* --- hechizos de invocador (popup) ---
+   No es una vista: se mira de reojo en mitad de una pelea, asi que va encima de la app y en el
+   formato mas compacto que siga siendo legible de lejos. Una fila por jugador, el reloj en
+   numeros tabulares (para que no baile al contar) y el estado por color antes que por texto. */
+.sp-fab {
+  position: fixed; right: 14px; bottom: 14px; z-index: 40;
+  width: 52px; height: 52px; border-radius: 50%; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--card); border: 1px solid rgba(200, 170, 110, 0.45);
+  box-shadow: var(--shadow);
 }
-.spell-rows li.me { border-color: rgba(200, 170, 110, 0.45); background: linear-gradient(90deg, #1b1813, var(--inset)); }
-.spell-who { display: flex; align-items: center; gap: 8px; }
-.spell-who img { border-radius: 8px; flex: none; }
-.spell-who strong { font-size: 14px; }
-.spell-who .chip { font-size: 10.5px; padding: 3px 8px; flex: none; }
-.spells { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; margin-top: 6px; }
-.spell { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); }
-.spell.espera { border-color: rgba(229, 167, 60, 0.45); background: linear-gradient(180deg, #211c12, var(--card)); }
-/* Todo el bloque es el boton de "lo acaba de lanzar": en una pelea no se acierta a un icono. */
-.spell-hit {
-  display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 7px;
-  background: none; border: none; border-radius: var(--r-sm); text-align: left;
+.sp-fab:hover:not(:disabled) { background: #1b2434; }
+.sp-fab.on { background: var(--accent); border-color: var(--accent); }
+.sp-fab-ico { font-size: 22px; line-height: 1; }
+/* Cuantos relojes van corriendo: la mitad de la informacion, sin abrir nada. */
+.sp-badge {
+  position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px;
+  border-radius: 999px; background: var(--warn); color: #15120b;
+  font-size: 12px; font-weight: 700; line-height: 20px; text-align: center;
 }
-.spell-hit:hover:not(:disabled) { background: rgba(255, 255, 255, 0.04); }
-.spell-hit img { border-radius: 6px; flex: none; }
-.spell-hit .grow { display: flex; flex-direction: column; line-height: 1.2; }
-.spell-hit strong { font-size: 12px; font-weight: 500; color: var(--dim); }
-.spell-time { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.spell.listo .spell-time { font-size: 11px; font-weight: 500; color: var(--ok); }
-/* El aviso de que hay que tocar: se probo sin el y se espero que los relojes arrancaran solos */
-.notice.ojo { border-color: rgba(200, 170, 110, 0.5); background: var(--accent-soft); }
-.spell.espera .spell-time { color: var(--warn); }
-.spell-fix { display: flex; gap: 8px; justify-content: flex-end; padding: 0 8px 4px; font-size: 11px; }
-.spell-fix .link { font-size: 11px; }
+.sp-pop {
+  position: fixed; right: 14px; bottom: 76px; z-index: 41;
+  width: 360px; max-height: 72vh; display: flex; flex-direction: column;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6), 0 24px 60px -20px rgba(0, 0, 0, 0.95);
+}
+.sp-head {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.sp-head strong { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--dim); }
+.sp-tip {
+  margin: 0; padding: 7px 10px; font-size: 11.5px; line-height: 1.35; color: var(--dim);
+  background: var(--accent-soft); border-bottom: 1px solid var(--line-soft);
+}
+.sp-empty { margin: 0; padding: 10px; }
+.sp-body { overflow-y: auto; padding: 6px 8px 8px; }
+.sp-foot { padding: 4px 10px 8px; }
+.sp-group {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted);
+  margin: 6px 0 4px;
+}
+.sp-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.sp-rows li { background: var(--inset); border: 1px solid transparent; border-radius: 8px; padding: 3px 5px; }
+.sp-rows li.me { border-color: rgba(200, 170, 110, 0.45); }
+.sp-line { display: flex; align-items: center; gap: 6px; }
+.sp-face { border-radius: 6px; flex: none; }
+.sp-name {
+  flex: 1; min-width: 0; font-size: 12.5px; color: var(--dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* La runa que no se puede ver de los demas: se marca a mano, asi que es un boton diminuto */
+.sp-rune {
+  flex: none; width: 20px; height: 20px; padding: 0; border-radius: 6px;
+  font-size: 11px; line-height: 1; color: var(--muted); background: none; border: 1px solid var(--line);
+}
+.sp-rune.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.sp-chips { display: flex; gap: 4px; flex: none; }
+.sp-chip {
+  display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 2px;
+  border-radius: 7px; background: var(--card); border: 1px solid var(--line);
+}
+.sp-chip img { border-radius: 5px; flex: none; opacity: 0.75; }
+.sp-chip span { font-size: 10.5px; color: var(--muted); }
+.sp-chip.va { border-color: rgba(229, 167, 60, 0.55); background: #211c12; }
+.sp-chip.va img { opacity: 1; }
+.sp-chip.va span { font-size: 14px; font-weight: 700; color: var(--warn); font-variant-numeric: tabular-nums; }
+.sp-fix { display: flex; align-items: center; gap: 9px; font-size: 11px; padding: 3px 4px 1px 30px; }
+.sp-fix .link { font-size: 11px; }
 
 /* --- celular --- */
 @media (max-width: 640px) {
@@ -515,7 +552,9 @@ table.score .mini-items { max-width: none; justify-content: flex-start; }
   .navbtn { flex: 1; justify-content: center; min-height: 38px; }
   .games-card { position: static; max-height: none; }
   table.score tbody th { min-width: 130px; }
-  /* En el celular el bloque entero es el boton, asi que tiene que poder tocarse sin apuntar */
-  .spell-hit { min-height: 46px; }
-  .spell-fix .link { min-height: 30px; padding: 0 4px; }
+  /* El popup, casi a todo el ancho; y los toques tienen que caber sin apuntar */
+  .sp-pop { left: 8px; right: 8px; width: auto; bottom: 72px; max-height: 78vh; }
+  .sp-chip { padding: 4px 8px 4px 4px; min-height: 36px; }
+  .sp-rune { width: 26px; height: 26px; }
+  .sp-fix .link { min-height: 32px; padding: 0 4px; }
 }

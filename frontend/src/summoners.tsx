@@ -2,15 +2,19 @@ import { useEffect, useState } from "react";
 import { mmss } from "./components";
 import type { AppState, SpellRow, SpellSlot } from "./types";
 
-/** El reloj de los hechizos de invocador de los diez jugadores.
+/** El reloj de los hechizos de invocador, como POPUP sobre cualquier vista.
  *
- * Tiene su propia vista porque se mira distinto que una build: aquí no se lee nada, se vigila.
- * Lo que la app sabe sola (quién lleva qué, cuánto dura, qué aceleración le vio comprar) y lo
- * que no (cuándo lo lanzó: eso no lo publica ninguna API) se separan a la vista, para que nadie
- * confunda un número medido con un clic.
+ * No es una pestaña: esto se mira de reojo en mitad de una pelea, no se navega hasta ello. Así
+ * que vive encima de la app (de la web, nunca del juego: regla 3) y se abre con un toque o con la
+ * tecla I, desde donde sea. Cerrado deja ver cuántos relojes van corriendo, que es la mitad de la
+ * información sin abrir nada.
+ *
+ * Lo que la app sabe sola (quién lleva qué, cuánto tarda en volver, qué aceleración le vio
+ * comprar) y lo que no (cuándo lo lanzó: eso no lo publica ninguna API) se separan a la vista.
  */
 
 const AJUSTE = 5; // segundos por toque: nadie marca el lanzamiento en el mismo instante
+const TECLA = "i"; // acceso rápido: una sola letra, que es lo que se pulsa sin mirar el teclado
 
 /** Lo que queda de espera, o null si está listo. */
 function restante(s: SpellSlot, now: number | null): number | null {
@@ -19,91 +23,90 @@ function restante(s: SpellSlot, now: number | null): number | null {
   return falta > 0 ? falta : null;
 }
 
-function Tile({ slot, now, onCast, onNudge, onReady }: {
-  slot: SpellSlot; now: number | null;
-  onCast: () => void; onNudge: (sec: number) => void; onReady: () => void;
-}) {
-  const falta = restante(slot, now);
-  const listo = falta === null;
-  const titulo = slot.haste > 0
-    ? `${slot.name}: ${Math.round(slot.cooldown)} s (ficha ${slot.baseCooldown} s · ${slot.hasteWhy.join(" · ")})`
-    : `${slot.name}: ${Math.round(slot.cooldown)} s`;
-  return (
-    <div className={`spell${listo ? " listo" : " espera"}`}>
-      <button className="spell-hit" onClick={onCast} title={listo ? `${titulo}. Clic: lo acaba de lanzar` : titulo}>
-        {slot.image && <img src={slot.image} alt={slot.name} width={34} height={34} />}
-        <span className="grow">
-          <strong>{slot.name}</strong>
-          <span className="spell-time">{listo ? "tócalo al verlo" : mmss(falta)}</span>
-        </span>
-      </button>
-      {!listo && (
-        <span className="spell-fix">
-          {/* Marcarlo tarde es lo normal: estos dos cuadran el reloj sin volver a empezar. */}
-          <button className="link" title={`Lo lanzó ${AJUSTE} s antes de lo marcado`}
-            onClick={() => onNudge(AJUSTE)}>−{AJUSTE}s</button>
-          <button className="link" title={`Lo lanzó ${AJUSTE} s después de lo marcado`}
-            onClick={() => onNudge(-AJUSTE)}>+{AJUSTE}s</button>
-          <button className="link" title="Borrar el reloj: estaba mal marcado" onClick={onReady}>✕</button>
-        </span>
-      )}
-    </div>
-  );
+function corriendo(rows: SpellRow[], now: number | null): number {
+  return rows.reduce((n, f) => n + f.spells.filter((s) => restante(s, now) !== null).length, 0);
 }
 
-function Fila({ row, now, runa, act }: {
+/** Una fila: el campeón y sus hechizos, en una sola línea. */
+function Fila({ row, now, runa, abierto, setAbierto, act }: {
   row: SpellRow; now: number | null; runa: string | null;
+  abierto: string | null; setAbierto: (k: string | null) => void;
   act: (url: string, body: Record<string, unknown>) => void;
 }) {
   const cast = (slot: SpellSlot, ago: number) =>
     act("/api/summoners/cast", { pid: row.pid, spell: slot.key, ago: Math.max(0, ago) });
+  const activo = row.spells.find((s) => `${row.pid}|${s.key}` === abierto);
+
   return (
     <li className={row.side === "me" ? "me" : ""}>
-      <div className="spell-who">
-        {row.image && <img src={row.image} alt={row.championName} width={32} height={32} />}
-        <div className="grow">
-          <strong>{row.player || row.championName}</strong>
-          {row.player && <span className="muted small"> · {row.championName}</span>}
-        </div>
+      <div className="sp-line">
+        {row.image && <img className="sp-face" src={row.image} alt="" width={24} height={24} />}
+        <span className="sp-name" title={row.player || row.championName}>{row.championName}</span>
         {runa && (
-          <button className={`chip${row.insight ? " on" : ""}`} title={`${runa}: acorta todos sus hechizos. No se puede ver de los demás, se marca si lo deduces.`}
-            onClick={() => act("/api/summoners/insight", { pid: row.pid, on: !row.insight })}>
-            {runa}
-          </button>
+          <button className={`sp-rune${row.insight ? " on" : ""}`}
+            title={`${runa}: le acorta todos los hechizos. No se puede ver de los demás; márcalo si lo deduces.`}
+            onClick={() => act("/api/summoners/insight", { pid: row.pid, on: !row.insight })}>✦</button>
         )}
+        <span className="sp-chips">
+          {row.spells.length === 0 && <span className="muted small">sin datos</span>}
+          {row.spells.map((s) => {
+            const falta = restante(s, now);
+            const clave = `${row.pid}|${s.key}`;
+            const detalle = s.haste > 0
+              ? `${s.name}: ${Math.round(s.cooldown)} s (ficha ${s.baseCooldown} s · ${s.hasteWhy.join(" · ")})`
+              : `${s.name}: ${Math.round(s.cooldown)} s`;
+            return (
+              <button key={s.key} className={`sp-chip${falta === null ? "" : " va"}`}
+                title={falta === null
+                  ? `${detalle}. Tócalo cuando lo veas lanzar`
+                  : `${detalle}. Tócalo para corregir el reloj`}
+                onClick={() => (falta === null ? cast(s, 0) : setAbierto(abierto === clave ? null : clave))}>
+                {s.image && <img src={s.image} alt={s.name} width={20} height={20} />}
+                <span>{falta === null ? "tócalo" : mmss(falta)}</span>
+              </button>
+            );
+          })}
+        </span>
       </div>
-      {row.spells.length === 0
-        ? <p className="muted small nomargin">El cliente todavía no dice qué lleva.</p>
-        : (
-          <div className="spells">
-            {row.spells.map((s) => (
-              <Tile key={s.key} slot={s} now={now}
-                onCast={() => cast(s, 0)}
-                onNudge={(sec) => cast(s, (now ?? 0) - (s.castAt ?? 0) + sec)}
-                onReady={() => act("/api/summoners/ready", { pid: row.pid, spell: s.key })} />
-            ))}
-          </div>
-        )}
+      {/* Las correcciones, solo del hechizo que tocaste: en reposo la fila se queda en una línea. */}
+      {activo && (
+        <div className="sp-fix">
+          <span className="muted">{activo.name}</span>
+          <button className="link" title="Lo lanzó antes de lo marcado"
+            onClick={() => cast(activo, (now ?? 0) - (activo.castAt ?? 0) + AJUSTE)}>−{AJUSTE}s</button>
+          <button className="link" title="Lo lanzó después de lo marcado"
+            onClick={() => cast(activo, (now ?? 0) - (activo.castAt ?? 0) - AJUSTE)}>+{AJUSTE}s</button>
+          <button className="link" title="Lo acaba de lanzar otra vez"
+            onClick={() => cast(activo, 0)}>reiniciar</button>
+          <button className="link" title="Estaba mal marcado" onClick={() => {
+            act("/api/summoners/ready", { pid: row.pid, spell: activo.key });
+            setAbierto(null);
+          }}>borrar</button>
+        </div>
+      )}
     </li>
   );
 }
 
-function Equipo({ title, rows, now, runa, act }: {
+function Grupo({ title, rows, ...resto }: {
   title: string; rows: SpellRow[]; now: number | null; runa: string | null;
+  abierto: string | null; setAbierto: (k: string | null) => void;
   act: (url: string, body: Record<string, unknown>) => void;
 }) {
   if (!rows.length) return null;
   return (
-    <div className="card">
-      <h2>{title} <span className="muted small">{rows.length}</span></h2>
-      <ul className="spell-rows">
-        {rows.map((r) => <Fila key={r.pid} row={r} now={now} runa={runa} act={act} />)}
+    <>
+      <h3 className="sp-group">{title}</h3>
+      <ul className="sp-rows">
+        {rows.map((r) => <Fila key={r.pid} row={r} {...resto} />)}
       </ul>
-    </div>
+    </>
   );
 }
 
-export function SummonersView({ state, receivedAt }: { state: AppState | null; receivedAt: number }) {
+export function Summoners({ state, receivedAt }: { state: AppState | null; receivedAt: number }) {
+  const [abierta, setAbierta] = useState(false);
+  const [abierto, setAbierto] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
   // La hora del aparato, releída dos veces por segundo. Va en estado y se lee SOLO desde el
   // temporizador: mirar el reloj mientras se pinta da resultados distintos en cada render.
@@ -113,6 +116,21 @@ export function SummonersView({ state, receivedAt }: { state: AppState | null; r
   useEffect(() => {
     const id = window.setInterval(() => setWall(Date.now()), 500);
     return () => window.clearInterval(id);
+  }, []);
+
+  // Acceso rápido con el teclado. Se ignora mientras se escribe en un campo: el buscador de
+  // ítems tiene una "i" como cualquier otra letra.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement;
+      const escribiendo = el instanceof HTMLElement
+        && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+      if (escribiendo || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.toLowerCase() === TECLA) setAbierta((v) => !v);
+      if (e.key === "Escape") setAbierta(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   // El estado no viaja cada segundo (solo cuando algo cambia), así que el reloj se extrapola
@@ -136,61 +154,60 @@ export function SummonersView({ state, receivedAt }: { state: AppState | null; r
     })();
   };
 
-  const board = state?.summoners;
-  const filas = board?.players ?? [];
-  const enemigos = filas.filter((f) => f.side === "enemy");
-  const mios = filas.filter((f) => f.side !== "enemy");
-  const runa = board?.insightRune?.name ?? null;
+  const filas = state?.summoners.players ?? [];
+  const runa = state?.summoners.insightRune?.name ?? null;
+  const vivos = corriendo(filas, now);
+  const comunes = { now, runa, abierto, setAbierto, act };
 
   return (
-    <div className="stack">
-      <div className="card">
-        <h2>
-          Hechizos de invocador
-          {now !== null && <span className="clock">⏱ minuto {Math.floor(now / 60)}</span>}
-        </h2>
-        <p className="muted small">
-          La app sabe <strong>quién lleva qué</strong> (lo publica el cliente) y <strong>cuánto
-          dura</strong> (la ficha del parche, menos la aceleración que te vio comprar). Lo que
-          ninguna API dice es <strong>cuándo lo lanzó</strong>, ni de los enemigos ni de los
-          tuyos: eso lo marcas tú con un clic cuando lo ves, y la cuenta la lleva ella.
-        </p>
-        {board?.mapHaste ? (
-          <p className="muted small">
-            Este mapa suma {board.mapHaste} de aceleración a todos (<code>summoner_overrides.json</code>).
-          </p>
-        ) : null}
-        {aviso && <p className="error small">{aviso}</p>}
-        <div className="row">
-          <button className="link" onClick={() => void fetch("/api/summoners", { method: "DELETE" })}>
-            Borrar todos los relojes
-          </button>
-        </div>
-      </div>
+    <>
+      <button className={`sp-fab${abierta ? " on" : ""}`} onClick={() => setAbierta((v) => !v)}
+        title={`Hechizos de invocador (tecla ${TECLA.toUpperCase()})`}>
+        <span className="sp-fab-ico">⏱</span>
+        {vivos > 0 && <span className="sp-badge">{vivos}</span>}
+      </button>
 
-      {filas.length === 0 && (
-        <div className="card">
-          <p className="muted nomargin">
-            {state?.status === "in_game"
-              ? "Esperando a que el cliente publique la partida…"
-              : "Entra a una partida: los relojes solo corren dentro de una."}
-          </p>
+      {abierta && (
+        <div className="sp-pop">
+          <div className="sp-head">
+            <strong>Invocadores</strong>
+            {now !== null && <span className="muted small">min {Math.floor(now / 60)}</span>}
+            <span className="spacer" />
+            <button className="link" onClick={() => setAbierta(false)} title="Cerrar (Esc)">✕</button>
+          </div>
+
+          {filas.length === 0
+            ? (
+              <p className="muted small sp-empty">
+                {state?.status === "in_game"
+                  ? "Esperando a que el cliente publique la partida…"
+                  : "Los relojes solo corren dentro de una partida."}
+              </p>
+            )
+            : (
+              <>
+                <p className="sp-tip">
+                  👉 Toca el hechizo cuando veas que lo usan: los relojes <strong>no arrancan
+                  solos</strong>. Ninguna API dice cuándo lanza nadie nada; lo que la app sí sabe
+                  sola es cuánto tarda en volver.
+                </p>
+                <div className="sp-body">
+                  <Grupo title="Enemigos" rows={filas.filter((f) => f.side === "enemy")} {...comunes} />
+                  <Grupo title="Tu equipo" rows={filas.filter((f) => f.side !== "enemy")} {...comunes} />
+                </div>
+              </>
+            )}
+
+          {aviso && <p className="error small sp-empty">{aviso}</p>}
+          {filas.length > 0 && (
+            <div className="sp-foot">
+              <button className="link" onClick={() => void fetch("/api/summoners", { method: "DELETE" })}>
+                Borrar todos
+              </button>
+            </div>
+          )}
         </div>
       )}
-
-      {filas.length > 0 && (
-        <p className="notice ojo">
-          👉 Toca el hechizo cuando veas que lo usan. Los relojes <strong>no arrancan solos</strong>:
-          ninguna API dice cuándo lanza nadie sus hechizos, así que la app no lo sabe hasta que se
-          lo dices. Lo que sí sabe sola es cuánto tarda en volver.
-        </p>
-      )}
-
-      {/* Los enemigos primero: son los que hay que vigilar. */}
-      <div className="duo spell-board">
-        <Equipo title="Enemigos" rows={enemigos} now={now} runa={runa} act={act} />
-        <Equipo title="Tu equipo" rows={mios} now={now} runa={runa} act={act} />
-      </div>
-    </div>
+    </>
   );
 }

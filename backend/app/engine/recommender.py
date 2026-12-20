@@ -446,7 +446,7 @@ def build_state(match: Match, static: StaticData, mode: str | None,
     if match.is_rift:
         notes.append("Grieta del Invocador: el motor mide ítems contra el equipo rival, pero la "
                      "build no tiene en cuenta runas, hechizos de invocador (su reloj está en "
-                     "Invocadores), objetivos ni fase de líneas. Los priors salen de partidas de "
+                     "el popup ⏱), objetivos ni fase de líneas. Los priors salen de partidas de "
                      "ARAM hasta que el crawler junte muestra de Grieta.")
     if match.phase == "champ_select":
         notes.append("Los enemigos se conocen al cargar: por ahora es una build base según tu equipo.")

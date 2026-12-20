@@ -1,19 +1,23 @@
 # CLAUDE.md — Helpide Legends
 
 ## Qué es
-App local (Docker) con TRES vistas, que se eligen en el menú de la barra superior (la vista va en
-el hash de la URL: `#builds` / `#invocadores` / `#analisis`; no hay router, son tres):
+App local (Docker) con DOS vistas, que se eligen en el menú de la barra superior (la vista va en
+el hash de la URL: `#builds` / `#analisis`; no hay router, son dos):
 
 1. **Builds** (`#builds`): lee la partida en vivo y recomienda la build para contrarrestar al
    equipo enemigo según el objetivo del jugador, uno de cinco (ver MODES en engine/scoring.py):
    **Tanquear** (`tank`), **Luchar** (`bruiser`), **DPS** (`dps`), **Reventar** (`burst`) y
    **Antitanque** (`antitank`).
-2. **Invocadores** (`#invocadores`): el reloj de los hechizos de invocador de los diez jugadores.
-   Va aparte porque no se lee, se vigila: en la pantalla de la build no habría dónde mirarlo.
-   Ver engine/summoners.py para el reparto exacto entre lo que sale de la API y lo que no.
-3. **Análisis de partidas** (`#analisis`): con la partida ya terminada, POR QUÉ se ganó o se
+2. **Análisis de partidas** (`#analisis`): con la partida ya terminada, POR QUÉ se ganó o se
    perdió. Cruza el marcador final del cliente con el histórico de compras y con el MISMO motor
    de la build, puntuando los ítems finales contra los ítems finales del rival.
+
+Y encima de las dos, un **popup** (no una vista): el reloj de los hechizos de invocador de los
+diez jugadores, que se abre con el botón flotante o con la tecla **I** y se cierra con Esc. Se
+probó primero como tercera pestaña y estaba mal: esto se mira de reojo mientras se juega, no se
+navega hasta ello, y obligaba a salir de la build para verlo. Cerrado deja un contador con cuántos
+relojes van corriendo. Ver engine/summoners.py para el reparto entre lo que sale de la API y lo
+que no.
 
 Se ve en http://localhost:8080 en otra pantalla o el celular. Nunca es overlay.
 
@@ -37,9 +41,9 @@ Lo que cambia con el mapa, y SOLO eso:
   el objetivo sugerido (`_BY_ROLE`: soporte -> tanquear, tirador -> DPS).
 
 Lo que la app NO mete en la build de la Grieta, y por eso lo avisa en pantalla: runas, hechizos de
-invocador (su reloj sí existe, en `#invocadores`, pero no cambia qué ítem se recomienda),
-objetivos (dragón/barón), fase de líneas y farmeo. Y los priors salen de partidas de ARAM hasta
-que el crawler junte muestra de Grieta (ya pide esas colas, ver `db.WANTED_QUEUES`).
+invocador (su reloj existe en los dos mapas, pero no cambia qué ítem se recomienda), objetivos
+(dragón/barón), fase de líneas y farmeo. Y los priors salen de partidas de ARAM hasta que el
+crawler junte muestra de Grieta (ya pide esas colas, ver `db.WANTED_QUEUES`).
 
 ## Reglas no negociables
 1. Solo lectura: GET a la LCU (credenciales del lockfile) y a la Live Client Data API (puerto 2999).
@@ -47,7 +51,7 @@ que el crawler junte muestra de Grieta (ya pide esas colas, ver `db.WANTED_QUEUE
 2. Solo información visible para el jugador (marcador, selección de campeón). Nada de LEER del
    juego el estado de habilidades o hechizos de nadie: ninguna API lo publica (el puerto 2999 da
    marcador, ítems y eventos, no cooldowns) y sacarlo exigiría justo lo que prohíbe la regla 1.
-   El reloj de `#invocadores` no es una excepción a esto: la app no averigua cuándo lanzó nadie
+   El reloj de invocadores (el popup) no es una excepción a esto: la app no averigua cuándo lanzó nadie
    nada, lo marca el jugador con un clic cuando lo VE, igual que los aumentos de Mayhem (regla 4),
    y lo único que la app pone es la cuenta atrás con el tiempo de la ficha del parche. Si algún
    día una API publicara el estado de los hechizos enemigos, no se usa sin revisar esta regla.
@@ -197,9 +201,10 @@ que el crawler junte muestra de Grieta (ya pide esas colas, ver `db.WANTED_QUEUE
   la aceleración que regala el propio mapa. Por defecto 0 en los dos (ver el `_fuente` del
   archivo: los ids y los tiempos de ARAM son los mismos que los de la Grieta).
 - frontend/ — React + Vite + TS; nginx sirve la UI y hace proxy de /api y /ws.
-  App.tsx es solo el armazón: la barra, el menú de las tres vistas y el estado en vivo. La vista de
-  builds vive en `BuildsView` (mismo App.tsx), la de invocadores en src/summoners.tsx y la de
-  análisis en src/analysis.tsx.
+  App.tsx es solo el armazón: la barra, el menú de las dos vistas y el estado en vivo. La vista de
+  builds vive en `BuildsView` (mismo App.tsx) y la de análisis en src/analysis.tsx;
+  src/summoners.tsx no es una vista sino el popup, montado una sola vez fuera del switch para que
+  esté encima de las dos.
   El estado NO se reenvía cada segundo (solo cuando algo cambia), así que los relojes de
   invocador extrapolan: `state.gameTime` + lo que ha pasado desde que llegó ese mensaje
   (`receivedAt`, hora de ESTE aparato, porque el celular no tiene por qué coincidir con el PC).

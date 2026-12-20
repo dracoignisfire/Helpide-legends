@@ -1,13 +1,14 @@
 # Helpide Legends
 
-Tres cosas, en tres vistas:
+Dos vistas:
 
 - **Builds**: qué comprar en la partida en curso, contra el equipo enemigo real, según cuál de los
   cinco objetivos elijas (Tanquear, Luchar, DPS, Reventar, Antitanque).
-- **Invocadores**: el reloj de los hechizos de invocador de los diez, para saber si el rival tiene
-  Destello.
 - **Análisis de partidas**: una vez terminada, por qué se ganó o se perdió, cruzando el marcador
   final del cliente con lo que compró cada uno y con el mismo motor que recomienda la build.
+
+Y encima de las dos, el **popup de invocadores** (botón ⏱ abajo a la derecha, o la tecla **I**):
+el reloj de los hechizos de los diez, para saber si el rival tiene Destello.
 
 Funciona en **ARAM** (incluido Caos/Mayhem) y en la **Grieta del Invocador**, normales y
 clasificatorias. Detecta el mapa solo y cambia lo que tiene que cambiar: la tienda (la Grieta
@@ -16,9 +17,9 @@ ARAM, y cuánto dura una partida.
 
 **Qué esperar en Grieta, con honestidad**: el motor mide ítems contra el equipo rival, y eso
 funciona igual en los dos mapas. Lo que no entra en la recomendación de ítems son las runas, los
-hechizos de invocador (su reloj sí está, en la vista de Invocadores), los objetivos y la fase de
-líneas; y los priors (lo que la gente compra de verdad) salen de partidas
-de ARAM hasta que el crawler junte muestra de Grieta. Toma en cuenta tu rol para sugerirte el
+hechizos de invocador (su reloj sí está, en el popup), los objetivos y la fase de líneas; y los
+priors (lo que la gente compra de verdad) salen de partidas de ARAM hasta que el crawler junte
+muestra de Grieta. Toma en cuenta tu rol para sugerirte el
 objetivo, pero todavía no para condicionar los ítems.
 
 ## Arranque (la primera vez)
@@ -86,10 +87,16 @@ proyecto (ver `docs/naming.md`).
   ofrecen y marcar qué hacen; los rankea con las mismas reglas. Si anotas el aumento en
   `backend/data/mayhem_augments.json` ya no tienes que marcar sus etiquetas otra vez.
 
-## Qué ves en Invocadores
-Los diez jugadores (los enemigos primero, que son los que hay que vigilar), cada uno con sus dos
-hechizos y lo que les queda. **Clic en el hechizo cuando lo veas lanzarse** y empieza la cuenta;
-si lo marcaste tarde, `−5s`/`+5s` cuadran el reloj sin volver a empezar, y `✕` lo borra.
+## El popup de invocadores
+Se abre con el **botón ⏱ de abajo a la derecha** o con la tecla **I**, desde cualquiera de las dos
+vistas, y se cierra con Esc. No es una pestaña a propósito: esto se mira de reojo mientras juegas,
+y tener que salir de la build para verlo no servía. Cerrado, el botón lleva un contador con
+cuántos relojes van corriendo.
+
+Dentro, una línea por jugador (los enemigos primero, que son los que hay que vigilar) con sus
+hechizos y lo que les queda. **Toca el hechizo cuando lo veas lanzarse** y empieza la cuenta; si lo
+marcaste tarde, tócalo otra vez y salen `−5s` / `+5s` / `reiniciar` / `borrar`. La estrellita de
+cada fila marca a quien lleve Perspicacia Cósmica.
 
 El reparto es importante, y la vista lo dice en pantalla:
 
@@ -98,7 +105,7 @@ El reparto es importante, y la vista lo dice en pantalla:
 - **Cuánto dura cada uno** sale de la ficha del parche, menos la aceleración que la app te puede
   ver: si alguien compra las Botas Jonias de la Lucidez (+10), su Destello pasa de 300 a 273 s
   solo, porque el cliente ya dice qué lleva puesto. El tiempo del que parte se ve pasando el ratón
-  por encima. Perspicacia Cósmica (+18) **no** se puede ver de los demás, así que es una casilla
+  por encima. Perspicacia Cósmica (+18) **no** se puede ver de los demás, así que es la estrellita
   que marcas tú si la deduces.
 - **Cuándo lo lanzó no lo dice ninguna API**, ni de los enemigos ni de los tuyos. Eso lo pones tú
   con un clic al verlo: la app no averigua nada que no hayas visto, solo lleva la cuenta.

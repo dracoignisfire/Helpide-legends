@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLiveState } from "./useLiveState";
 import { AnalysisView } from "./analysis";
-import { SummonersView } from "./summoners";
+import { Summoners } from "./summoners";
 import type { AppState, ItemPick, Mode, Recommendation } from "./types";
 import {
   AugmentPanel, BenchRanking, BuildCard, ChampList, GainChips, ItemEvaluator, ItemIcon, ItemRecipe,
@@ -14,16 +14,15 @@ const STATUS_LABEL: Record<AppState["status"], string> = {
   in_game: "En partida", manual: "Modo manual",
 };
 
-/** Las tres vistas: qué comprar ahora, el reloj de los hechizos de invocador, y qué pasó en las
- *  partidas ya jugadas.
+/** Las dos vistas: qué comprar ahora, y qué pasó en las partidas ya jugadas.
  *
  * La vista va en el hash para que se pueda compartir el enlace y para que recargar no devuelva
- * siempre a la misma pantalla. No hace falta un router: son tres. Los invocadores van aparte
- * porque no se leen, se vigilan: en la pantalla de la build no habría dónde mirarlos. */
-type View = "builds" | "invocadores" | "analisis";
+ * siempre a la misma pantalla. No hace falta un router: son dos. El reloj de los hechizos de
+ * invocador NO es una vista: se mira de reojo mientras se juega, así que es un popup encima de
+ * cualquiera de las dos (ver src/summoners.tsx). */
+type View = "builds" | "analisis";
 const VIEWS: [View, string, string][] = [
   ["builds", "🧩", "Builds"],
-  ["invocadores", "⏱", "Invocadores"],
   ["analisis", "📈", "Análisis de partidas"],
 ];
 
@@ -243,8 +242,6 @@ export default function App() {
 
       {view === "analisis" && <AnalysisView />}
 
-      {view === "invocadores" && <SummonersView state={state} receivedAt={receivedAt} />}
-
       {view === "builds" && (
         <>
           {state?.message && <div className="notice">{state.message}</div>}
@@ -260,6 +257,9 @@ export default function App() {
           )}
         </>
       )}
+
+      {/* Encima de todo y en las dos vistas: en una pelea no se navega, se mira. */}
+      <Summoners state={state} receivedAt={receivedAt} />
     </div>
   );
 }
