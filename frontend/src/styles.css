@@ -493,7 +493,9 @@ table.score .mini-items { max-width: none; justify-content: flex-start; }
 .spell-hit .grow { display: flex; flex-direction: column; line-height: 1.2; }
 .spell-hit strong { font-size: 12px; font-weight: 500; color: var(--dim); }
 .spell-time { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.spell.listo .spell-time { font-size: 13px; font-weight: 500; color: var(--ok); }
+.spell.listo .spell-time { font-size: 11px; font-weight: 500; color: var(--ok); }
+/* El aviso de que hay que tocar: se probo sin el y se espero que los relojes arrancaran solos */
+.notice.ojo { border-color: rgba(200, 170, 110, 0.5); background: var(--accent-soft); }
 .spell.espera .spell-time { color: var(--warn); }
 .spell-fix { display: flex; gap: 8px; justify-content: flex-end; padding: 0 8px 4px; font-size: 11px; }
 .spell-fix .link { font-size: 11px; }

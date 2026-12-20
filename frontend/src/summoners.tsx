@@ -34,7 +34,7 @@ function Tile({ slot, now, onCast, onNudge, onReady }: {
         {slot.image && <img src={slot.image} alt={slot.name} width={34} height={34} />}
         <span className="grow">
           <strong>{slot.name}</strong>
-          <span className="spell-time">{listo ? "listo" : mmss(falta)}</span>
+          <span className="spell-time">{listo ? "tócalo al verlo" : mmss(falta)}</span>
         </span>
       </button>
       {!listo && (
@@ -176,6 +176,14 @@ export function SummonersView({ state, receivedAt }: { state: AppState | null; r
               : "Entra a una partida: los relojes solo corren dentro de una."}
           </p>
         </div>
+      )}
+
+      {filas.length > 0 && (
+        <p className="notice ojo">
+          👉 Toca el hechizo cuando veas que lo usan. Los relojes <strong>no arrancan solos</strong>:
+          ninguna API dice cuándo lanza nadie sus hechizos, así que la app no lo sabe hasta que se
+          lo dices. Lo que sí sabe sola es cuánto tarda en volver.
+        </p>
       )}
 
       {/* Los enemigos primero: son los que hay que vigilar. */}
